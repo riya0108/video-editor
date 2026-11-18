@@ -1,7 +1,7 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * CLOUD AI — BROWSER SIDE. Sign-in (Supabase Auth: email magic link), the account's daily credits, and submitting /
+ * CLOUD AI — BROWSER SIDE. Sign-in (Supabase Auth: email magic link), the account's plan and credits, and submitting /
  * following cloud jobs through this site's /api/cloud routes. The browser never talks to the database: it only holds
  * its Supabase session, whose access token the server verifies on every request.
  */
@@ -51,11 +51,16 @@ export class CloudApiError extends Error {
 
 /** fetch() against /api/cloud with the signed-in user's access token (if any). */
 export async function cloudFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return apiFetch<T>(`/api/cloud${path}`, init);
+}
+
+/** fetch() against one of this site's API routes with the signed-in user's access token (if any). */
+export async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
   const session = await currentSession();
   const headers = new Headers(init.headers);
   if (session) headers.set("Authorization", `Bearer ${session.access_token}`);
   if (init.body) headers.set("Content-Type", "application/json");
-  const r = await fetch(`/api/cloud${path}`, { ...init, headers });
+  const r = await fetch(url, { ...init, headers });
   const data = (await r.json().catch(() => ({}))) as { error?: { code: string; message: string } };
   if (!r.ok) throw new CloudApiError(data.error?.code ?? "server_error", data.error?.message ?? (r.status === 429 ? "Too many requests — slow down a little." : "Something went wrong."), r.status);
   return data as T;
@@ -65,8 +70,16 @@ export interface CloudMe {
   configured: boolean;
   signedIn: boolean;
   email?: string | null;
-  credits?: { day: string; allowance: number; used: number; reserved: number; available: number; resetsInSec: number };
-  features?: { id: string; label: string; requiresSignIn: boolean; uploadsMedia: boolean; available: boolean }[];
+  credits?: {
+    available: number;
+    reserved: number;
+    plan: "creator" | "pro" | null;
+    pro: boolean;
+    bySource: Partial<Record<"plan" | "signup" | "pack" | "admin", { available: number; expiresAt: string | null }>>;
+    subscription: { plan: string; interval: "month" | "year"; status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
+  };
+  /** `reason` says why a feature can't be used: "sign_in", "plan" (Pro-only) or "setup" (not configured on this server). */
+  features?: { id: string; label: string; requiresSignIn: boolean; uploadsMedia: boolean; minPlan: "pro" | null; available: boolean; reason: "sign_in" | "plan" | "setup" | null }[];
 }
 
 export interface CloudJob {

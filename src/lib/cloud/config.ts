@@ -1,11 +1,12 @@
+import { SIGNUP_CREDITS } from "../billing/catalog";
 import { serverEnv } from "../server-env";
 
 /**
- * CLOUD CONFIG (server-only) — Phase 4 M0 defaults approved 2026-10-27 (PHASE4_PLAN.md §2, §7):
- * 50 credits/day signed in, 10 without an account, $25/day global cap (stored in the database so the admin page can
- * change it live), at most 2 jobs in flight per user. 1 credit = $0.01 of provider cost.
+ * CLOUD CONFIG (server-only) — PHASE4_PLAN.md §2, §7. Credits come from paid plans, packs and a one-time sign-up grant
+ * (approved 2026-11-18; the 50/10 daily allowances are gone). The $25/day global cap is stored in the database so the
+ * admin page can change it live; at most 2 jobs in flight per user.
  */
-export const CREDIT_USD = 0.01;
+export { CREDIT_USD } from "./features";
 
 export interface CloudConfig {
   databaseUrl?: string;
@@ -16,8 +17,8 @@ export interface CloudConfig {
   turnstileSecret?: string;
   adminToken?: string;
   anonSalt: string;
-  dailyCreditsSignedIn: number;
-  dailyCreditsAnon: number;
+  /** One-time credits for a new account (plan: 25). */
+  signupCredits: number;
   maxActiveJobs: number;
   devFeatures: boolean;
   /** "inline" (default): the server process also runs the job worker. "off": a separate worker process does. */
@@ -38,8 +39,7 @@ export function cloudConfig(): CloudConfig {
     turnstileSecret: serverEnv("TURNSTILE_SECRET_KEY"),
     adminToken: serverEnv("CLOUD_ADMIN_TOKEN"),
     anonSalt: serverEnv("ANON_KEY_SALT") ?? "clipbench-anon-dev-salt",
-    dailyCreditsSignedIn: int(serverEnv("CLOUD_DAILY_CREDITS"), 50),
-    dailyCreditsAnon: int(serverEnv("CLOUD_DAILY_CREDITS_ANON"), 10),
+    signupCredits: int(serverEnv("CLOUD_SIGNUP_CREDITS"), SIGNUP_CREDITS),
     maxActiveJobs: int(serverEnv("CLOUD_MAX_ACTIVE_JOBS"), 2),
     devFeatures: serverEnv("PUBLIC_CLOUD_DEV_FEATURES") === "true",
     worker: serverEnv("CLOUD_WORKER") === "off" ? "off" : "inline",
@@ -54,6 +54,7 @@ export function cloudConfigProblems(c = cloudConfig()): string[] {
   if (!c.turnstileSecret) p.push("TURNSTILE_SECRET_KEY is not set (bot protection is off)");
   if (!c.adminToken) p.push("CLOUD_ADMIN_TOKEN is not set (the admin page is locked)");
   if (!c.secretKey) p.push("SUPABASE_SECRET_KEY is not set (features that upload media are unavailable)");
+  if (!serverEnv("ANTHROPIC_API_KEY")) p.push("ANTHROPIC_API_KEY is not set (caption translation and the script writer are unavailable)");
   if (!serverEnv("ANON_KEY_SALT")) p.push("ANON_KEY_SALT is not set (a built-in development salt is used)");
   return p;
 }

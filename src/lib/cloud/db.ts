@@ -36,16 +36,32 @@ export interface Job {
   finishedAt: string | null;
 }
 
-export interface Balance {
-  day: string;
-  allowance: number;
-  used: number;
-  reserved: number;
+/** An account's credits and plan (cloud.get_account): credits are grants — monthly plan, sign-up, packs, admin. */
+export interface Account {
   available: number;
+  reserved: number;
+  plan: "creator" | "pro" | null;
+  pro: boolean;
+  bySource: Partial<Record<"plan" | "signup" | "pack" | "admin", { available: number; expiresAt: string | null }>>;
+  subscription: { plan: string; interval: "month" | "year"; status: SubscriptionStatus; provider: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
+  payments: { item: string; kind: "subscription" | "pack"; amountMinor: number; currency: string; at: string }[];
+}
+
+export type SubscriptionStatus = "pending" | "active" | "past_due" | "cancelled" | "expired";
+
+export interface SubscriptionRow {
+  userId: string;
+  plan: string;
+  interval: "month" | "year";
+  status: SubscriptionStatus;
+  provider: string;
+  providerSubId: string;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
 }
 
 /** Codes the database raises; anything else is an unexpected server error. */
-export type CloudErrorCode = "cloud_paused" | "invalid_estimate" | "too_many_active_jobs" | "insufficient_credits" | "daily_budget_reached" | "job_not_running" | "unknown_setting" | "not_configured";
+export type CloudErrorCode = "sign_in_required" | "cloud_paused" | "invalid_estimate" | "too_many_active_jobs" | "insufficient_credits" | "daily_budget_reached" | "job_not_running" | "unknown_setting" | "grant_owner_mismatch" | "not_configured";
 
 export class CloudError extends Error {
   constructor(
@@ -57,7 +73,7 @@ export class CloudError extends Error {
   }
 }
 
-const KNOWN: CloudErrorCode[] = ["cloud_paused", "invalid_estimate", "too_many_active_jobs", "insufficient_credits", "daily_budget_reached", "job_not_running", "unknown_setting"];
+const KNOWN: CloudErrorCode[] = ["sign_in_required", "cloud_paused", "invalid_estimate", "too_many_active_jobs", "insufficient_credits", "daily_budget_reached", "job_not_running", "unknown_setting", "grant_owner_mismatch"];
 
 // DATE columns as the literal 'YYYY-MM-DD' the database holds. node-postgres's default turns them into a Date at LOCAL
 // midnight, which reads as the previous day anywhere east of UTC (credit days are UTC days).
@@ -148,8 +164,8 @@ export function toJob(r: Row): Job {
   };
 }
 
-export async function reserveJob(o: { userKey: string; userId: string | null; feature: string; params: unknown; credits: number; usd: number; allowance: number; maxActive: number; consent: boolean; uploadPaths: string[] }, db?: pg.Pool): Promise<Job> {
-  const rows = await call<Row>("select * from cloud.reserve_job($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10)", [o.userKey, o.userId, o.feature, JSON.stringify(o.params ?? {}), o.credits, o.usd, o.allowance, o.maxActive, o.consent, o.uploadPaths], db);
+export async function reserveJob(o: { userKey: string; userId: string | null; feature: string; params: unknown; credits: number; usd: number; maxActive: number; consent: boolean; uploadPaths: string[] }, db?: pg.Pool): Promise<Job> {
+  const rows = await call<Row>("select * from cloud.reserve_job($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9)", [o.userKey, o.userId, o.feature, JSON.stringify(o.params ?? {}), o.credits, o.usd, o.maxActive, o.consent, o.uploadPaths], db);
   return toJob(rows[0]);
 }
 
@@ -178,9 +194,52 @@ export async function requeueStale(olderThanSec: number, db?: pg.Pool): Promise<
   return num(rows[0]?.requeue_stale ?? 0);
 }
 
-export async function getBalance(userKey: string, allowance: number, db?: pg.Pool): Promise<Balance> {
-  const [r] = await call<Row>("select * from cloud.get_balance($1, $2)", [userKey, allowance], db);
-  return { day: day(r.day), allowance: num(r.allowance), used: num(r.used), reserved: num(r.reserved), available: num(r.available) };
+/** Credits and plan; also issues the current plan month's grant if it's due. Anonymous (null) has nothing. */
+export async function getAccount(userId: string | null, db?: pg.Pool): Promise<Account> {
+  const [r] = await call<{ get_account: Account }>("select cloud.get_account($1)", [userId], db);
+  const a = r.get_account;
+  return { ...a, available: num(a.available), reserved: num(a.reserved ?? 0), plan: a.plan ?? null, pro: !!a.pro, subscription: a.subscription ?? null, payments: a.payments ?? [] };
+}
+
+/** The one-time sign-up credits; safe to call on every request (granted once per account). */
+export async function ensureSignupGrant(userId: string, credits: number, db?: pg.Pool): Promise<void> {
+  await call("select cloud.ensure_signup_grant($1, $2)", [userId, credits], db);
+}
+
+/** Grants credits (idempotent per source + ref: a webhook delivered twice grants once). */
+export async function grantCredits(o: { userId: string; source: "pack" | "admin"; ref: string; credits: number }, db?: pg.Pool): Promise<void> {
+  await call("select cloud.grant_credits($1, $2, $3, $4, null, null)", [o.userId, o.source, o.ref, o.credits], db);
+}
+
+export async function upsertSubscription(o: { userId: string; plan: string; interval: "month" | "year"; status: SubscriptionStatus; provider: string; providerSubId: string; startedAt: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean | null }, db?: pg.Pool): Promise<void> {
+  await call("select cloud.upsert_subscription($1, $2, $3, $4, $5, $6, $7, $8, $9)", [o.userId, o.plan, o.interval, o.status, o.provider, o.providerSubId, o.startedAt, o.currentPeriodEnd, o.cancelAtPeriodEnd], db);
+}
+
+export async function getSubscription(userId: string, db?: pg.Pool): Promise<SubscriptionRow | null> {
+  const [r] = await call<Row>("select * from cloud.get_subscription($1)", [userId], db);
+  if (!r) return null;
+  return { userId: r.user_id as string, plan: r.plan as string, interval: r.billing_interval as "month" | "year", status: r.status as SubscriptionStatus, provider: r.provider as string, providerSubId: r.provider_sub_id as string, currentPeriodEnd: iso(r.current_period_end), cancelAtPeriodEnd: !!r.cancel_at_period_end };
+}
+
+/** Records a payment for the account's history. False when it was already recorded. */
+export async function recordPayment(o: { provider: string; ref: string; userId: string; kind: "subscription" | "pack"; item: string; amountMinor: number; currency: string }, db?: pg.Pool): Promise<boolean> {
+  const [r] = await call<{ record_payment: boolean }>("select cloud.record_payment($1, $2, $3, $4, $5, $6, $7)", [o.provider, o.ref, o.userId, o.kind, o.item, o.amountMinor, o.currency], db);
+  return !!r?.record_payment;
+}
+
+export async function eventProcessed(provider: string, eventId: string, db?: pg.Pool): Promise<boolean> {
+  const [r] = await call<{ event_processed: boolean }>("select cloud.event_processed($1, $2)", [provider, eventId], db);
+  return !!r?.event_processed;
+}
+
+export async function markEventProcessed(provider: string, eventId: string, kind: string, db?: pg.Pool): Promise<void> {
+  await call("select cloud.mark_event_processed($1, $2, $3)", [provider, eventId, kind], db);
+}
+
+/** Issues due monthly grants (annual plans get a fresh allowance each month). */
+export async function syncAllPlanGrants(db?: pg.Pool): Promise<number> {
+  const [r] = await call<{ sync_all_plan_grants: number }>("select cloud.sync_all_plan_grants()", [], db);
+  return num(r?.sync_all_plan_grants ?? 0);
 }
 
 export async function getJob(id: string, userKey: string, db?: pg.Pool): Promise<Job | null> {

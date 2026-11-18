@@ -49,8 +49,27 @@ export const SECURITY_HEADERS = {
   "Permissions-Policy": "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()",
 };
 
+/**
+ * The billing pages (/pricing, /account) host Razorpay's checkout, which opens a cross-origin frame and payment popups
+ * (UPI, netbanking, 3-D Secure). Cross-origin isolation would block both, and these pages don't need
+ * SharedArrayBuffer, so they get no COEP, popup-friendly COOP, and a CSP that allows Razorpay — and nothing else extra.
+ */
+const BILLING_PATH = /^\/(pricing|account)\/?(\?.*)?$/;
+const BILLING_CSP = CSP.replace("script-src 'self'", "script-src 'self' https://checkout.razorpay.com")
+  .replace("frame-src https://challenges.cloudflare.com", "frame-src https://challenges.cloudflare.com https://api.razorpay.com https://checkout.razorpay.com")
+  .replace("img-src 'self' data: blob:", "img-src 'self' data: blob: https:")
+  .replace("form-action 'self'", "form-action 'self' https://api.razorpay.com");
+export const BILLING_HEADERS = {
+  ...SECURITY_HEADERS,
+  "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+  "Cross-Origin-Embedder-Policy": "unsafe-none",
+  "Content-Security-Policy": BILLING_CSP,
+  "Permissions-Policy": 'camera=(), microphone=(), display-capture=(), geolocation=(), payment=(self "https://api.razorpay.com"), usb=()',
+};
+
 const server = createServer((req, res) => {
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+  const headers = BILLING_PATH.test(req.url ?? "") ? BILLING_HEADERS : SECURITY_HEADERS;
+  for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
   if (req.headers["x-forwarded-proto"] === "https" || req.socket.encrypted) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   handler(req, res);
 });

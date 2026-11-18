@@ -14,29 +14,33 @@ export type ApiErrorCode =
   | "too_many_active_jobs"
   | "not_configured"
   | "sign_in_required"
+  | "plan_required"
   | "consent_required"
   | "turnstile_failed"
   | "invalid_params"
   | "unknown_feature"
   | "upload_not_allowed"
   | "storage_not_configured"
+  | "provider_not_configured"
   | "not_found"
   | "unauthorized"
   | "server_error";
 
 const MESSAGES: Record<ApiErrorCode, [number, string]> = {
-  insufficient_credits: [402, "You've used today's free credits. They refill at 00:00 UTC."],
+  insufficient_credits: [402, "You're out of cloud AI credits. Upgrade your plan or buy a credit pack."],
   daily_budget_reached: [503, "Today's free AI budget for the whole site is used up. It resets at 00:00 UTC — editing on your device keeps working."],
   cloud_paused: [503, "Cloud AI features are paused right now. Editing on your device keeps working."],
   too_many_active_jobs: [429, "You already have jobs running — wait for one to finish."],
   not_configured: [503, "Cloud AI features aren't set up on this server."],
-  sign_in_required: [401, "Sign in to use this feature."],
+  sign_in_required: [401, "Sign in to use cloud AI features."],
+  plan_required: [403, "This feature is part of the Pro plan."],
   consent_required: [400, "Please confirm the upload notice first."],
   turnstile_failed: [403, "We couldn't verify you're human. Please try again."],
   invalid_params: [400, "That request isn't valid."],
   unknown_feature: [404, "That feature isn't available."],
   upload_not_allowed: [403, "That upload doesn't belong to you."],
   storage_not_configured: [503, "Uploads aren't set up on this server."],
+  provider_not_configured: [503, "This AI feature isn't set up on this server yet."],
   not_found: [404, "Not found."],
   unauthorized: [401, "Not authorized."],
   server_error: [500, "Something went wrong on our side. Your credits weren't charged."],

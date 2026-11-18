@@ -58,8 +58,3 @@ export async function identify(request: Request, clientAddress: string | undefin
   const hash = createHash("sha256").update(`${cloudConfig().anonSalt}\n${ip}`).digest("hex").slice(0, 32);
   return { userKey: `a:${hash}`, userId: null, email: null, signedIn: false, ip };
 }
-
-export function allowanceFor(id: Identity): number {
-  const c = cloudConfig();
-  return id.signedIn ? c.dailyCreditsSignedIn : c.dailyCreditsAnon;
-}

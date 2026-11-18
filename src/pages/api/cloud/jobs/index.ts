@@ -3,9 +3,10 @@ export const prerender = false;
 
 import type { APIRoute } from "astro";
 import { cloudConfig } from "../../../../lib/cloud/config";
-import { listJobs, reserveJob } from "../../../../lib/cloud/db";
+import { getAccount, listJobs, reserveJob } from "../../../../lib/cloud/db";
+import { providerConfigured } from "../../../../lib/cloud/providers";
 import { FeatureParamsError, getFeature } from "../../../../lib/cloud/features";
-import { allowanceFor, identify } from "../../../../lib/cloud/identity";
+import { identify } from "../../../../lib/cloud/identity";
 import { apiError, fromError, json, publicJob } from "../../../../lib/cloud/http";
 import { ownsUploadPath, storageConfigured } from "../../../../lib/cloud/storage";
 import { verifyTurnstile } from "../../../../lib/cloud/turnstile";
@@ -39,7 +40,15 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   }
   const feature = typeof body.feature === "string" ? getFeature(body.feature) : undefined;
   if (!feature || (feature.devOnly && !c.devFeatures)) return apiError("unknown_feature");
+  if (!providerConfigured(feature.provider)) return apiError("provider_not_configured");
   if (feature.requiresSignIn && !id.signedIn) return apiError("sign_in_required");
+  if (feature.minPlan === "pro") {
+    try {
+      if (!(await getAccount(id.userId)).pro) return apiError("plan_required");
+    } catch (e) {
+      return fromError(e);
+    }
+  }
 
   const uploads = Array.isArray(body.uploads) ? body.uploads.filter((u): u is string => typeof u === "string") : [];
   if (feature.uploadsMedia) {
@@ -59,7 +68,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   }
   const est = feature.estimate(params);
   try {
-    const job = await reserveJob({ userKey: id.userKey, userId: id.userId, feature: feature.id, params, credits: est.credits, usd: est.usd, allowance: allowanceFor(id), maxActive: c.maxActiveJobs, consent: body.consent === true, uploadPaths: uploads });
+    const job = await reserveJob({ userKey: id.userKey, userId: id.userId, feature: feature.id, params, credits: est.credits, usd: est.usd, maxActive: c.maxActiveJobs, consent: body.consent === true, uploadPaths: uploads });
     ensureWorker();
     return json({ job: publicJob(job) }, 201);
   } catch (e) {

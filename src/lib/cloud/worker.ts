@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { claimJob, expiredUploads, failJob, isConnectionError, markUploadsCleared, redactOldJobs, requeueStale, settleJob, type Job } from "./db";
+import { claimJob, expiredUploads, failJob, isConnectionError, markUploadsCleared, redactOldJobs, requeueStale, settleJob, syncAllPlanGrants, type Job } from "./db";
 import { cloudConfig } from "./config";
 import { RUNNERS, RunnerError } from "./runners";
 import { deleteUploads, storageConfigured } from "./storage";
@@ -8,7 +8,8 @@ import { deleteUploads, storageConfigured } from "./storage";
  * JOB WORKER (server-only). Pulls queued jobs (cloud.claim_job — SKIP LOCKED, so several workers never take the same
  * job), runs the feature's runner with a timeout, then settles (charge actual credits) or fails (retry, or refund).
  * Housekeeping: jobs stuck "running" for 10 minutes go back to the queue, uploaded media older than 24 hours is
- * deleted from storage, and job content older than 30 days is wiped (only feature/time/credits/cost remain).
+ * deleted from storage, job content older than 30 days is wiped (only feature/time/credits/cost remain), and every
+ * 15 minutes each active plan's monthly credit grant is issued when due (that's how annual plans refill monthly).
  *
  * By default it runs inside the web server process, started lazily on the first cloud API request (ensureWorker);
  * CLOUD_WORKER=off leaves it to a separate process.
@@ -22,6 +23,8 @@ const UPLOAD_TTL_SEC = 24 * 3600;
 /** The privacy page's promise: a job's content (what was sent, what came back) is wiped after 30 days. */
 const JOB_CONTENT_TTL_SEC = 30 * 24 * 3600;
 const RUN_TIMEOUT_MS = 9 * 60_000;
+const PLAN_GRANTS_EVERY_MS = 15 * 60_000;
+let lastPlanGrants = 0;
 
 const id = `${hostname()}:${process.pid}`;
 let started = false;
@@ -59,6 +62,10 @@ async function housekeeping(): Promise<void> {
       await deleteUploads(old.map((o) => o.path));
       await markUploadsCleared([...new Set(old.map((o) => o.jobId))]);
     }
+  }
+  if (Date.now() - lastPlanGrants > PLAN_GRANTS_EVERY_MS) {
+    lastPlanGrants = Date.now();
+    await syncAllPlanGrants();
   }
 }
 

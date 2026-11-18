@@ -31,6 +31,9 @@ export const LIMITS = {
   cloudCreate: { max: 20, windowMs: 60_000 },
   cloudUpload: { max: 20, windowMs: 60_000 },
   cloudAdmin: { max: 30, windowMs: 60_000 },
+  /** Billing: starting checkouts / plan changes (each creates something at the payment provider), and its webhooks. */
+  billing: { max: 10, windowMs: 60_000 },
+  billingWebhook: { max: 600, windowMs: 60_000 },
 } satisfies Record<string, Limit>;
 
 export function clientKey(request: Request, clientAddress: string | undefined): string {

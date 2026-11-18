@@ -1,0 +1,9 @@
+---
+// PRICING (PHASE4_PLAN.md §2). Served without cross-origin isolation so Razorpay's checkout can open (server.mjs).
+import Layout from "../layouts/Layout.astro";
+import { PricingPage } from "../components/billing/BillingPages";
+---
+
+<Layout title="Pricing — Clipbench" description="Clipbench's editor is free. Cloud AI plans start at ₹299 a month.">
+  <PricingPage client:load />
+</Layout>

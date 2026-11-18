@@ -1,5 +1,9 @@
 import type { Job } from "./db";
-import type { EchoParams } from "./features";
+import type { EchoParams, ScriptParams, TranslateCaptionsParams } from "./features";
+import { RunnerError } from "./runner-error";
+import { runScriptWriter, runTranslateCaptions } from "./text-runners";
+
+export { RunnerError };
 
 /**
  * FEATURE RUNNERS (server-only): what the worker actually does for each feature. A runner returns its result plus the
@@ -14,17 +18,6 @@ export interface RunnerOutput {
   credits?: number;
 }
 
-export class RunnerError extends Error {
-  constructor(
-    message: string,
-    readonly costUsd = 0,
-    readonly retry = false,
-  ) {
-    super(message);
-    this.name = "RunnerError";
-  }
-}
-
 export type Runner = (job: Job) => Promise<RunnerOutput>;
 
 export const RUNNERS: Record<string, Runner> = {
@@ -35,4 +28,6 @@ export const RUNNERS: Record<string, Runner> = {
     if (p.fail) throw new RunnerError("Test failure requested.", 0, false);
     return { result: { text: [...p.text].reverse().join(""), at: new Date().toISOString() }, costUsd: 0 };
   },
+  "translate-captions": (job) => runTranslateCaptions(job.params as TranslateCaptionsParams),
+  "script-writer": (job) => runScriptWriter(job.params as ScriptParams),
 };

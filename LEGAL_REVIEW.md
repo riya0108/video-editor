@@ -12,6 +12,7 @@ Contact used on the site: **support@bullorbear.in**. Documents to review: [`/pri
 - **Processors:**
   - Supabase: database, auth and storage, in India (ap-south-1)
   - Brevo: delivers sign-in emails (sees the email address)
+  - Razorpay: payments for plans and credit packs (card/UPI details stay with Razorpay)
   - Cloudflare: Turnstile bot check
   - AI providers as features launch: Anthropic, fal.ai, Modal (US)
   - Stock libraries: Pexels, Pixabay, Openverse (search terms)
@@ -55,7 +56,15 @@ Core obligations apply from about May 2027 (sources differ; confirm against the 
 - [ ] Non-commercial models (NLLB-200, F5-TTS, RMBG-1.4) are **off** by default (`PUBLIC_ALLOW_NONCOMMERCIAL_MODELS`). Does a free site run by a business count as "commercial"?
 - [ ] Re-verify the model licenses listed in MODEL_LICENSES.md before each Phase 4 feature launches.
 
-### 7. Brand
+### 7. Paid plans and billing (added 2026-11-18)
+Cloud AI is now sold as subscriptions (Creator ₹299/month, Pro ₹799/month, annual options) and credit packs, through Razorpay; prices include GST. See [`/terms`](src/pages/terms.astro) "Credits" and "Plans and payments", and PHASE4_PLAN.md §2.
+- [ ] **GST:** registration (threshold, inter-state supply of services), invoice format, and whether Razorpay's receipts suffice or we must issue GST invoices ourselves.
+- [ ] **Recurring payments:** RBI e-mandate rules (pre-debit notification, limits for auto-debit without extra authentication). Confirm Razorpay Subscriptions covers them.
+- [ ] **Consumer law:** Consumer Protection (E-Commerce) Rules 2020 — required disclosures (seller name, address, grievance officer, refund and cancellation policy, price breakdown). Is the refund policy in the terms (unused packs within 14 days; no pro-rata plan refunds unless required) acceptable?
+- [ ] **Credits:** credits have no cash value and can't be transferred. Is anything needed so they aren't treated as a prepaid payment instrument or stored value?
+- [ ] **International customers** once USD pricing launches through a merchant of record (Paddle or Lemon Squeezy): EU/UK consumer withdrawal rights for digital content, and the merchant of record's own terms.
+
+### 8. Brand
 - [ ] Trademark search for "Clipbench" and the clipbench.app domain.
 
 ## Already done in the product (for the lawyer's context)

@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, Cloud, Loader2, LogOut, Mail, X, Zap } from "lucide-react";
 import { auth, cancelCloudJob, CloudApiError, cloudAuthAvailable, fetchMe, hasConsent, listCloudJobs, rememberConsent, sendMagicLink, signOut, submitJob, waitForJob, type CloudJob, type CloudMe } from "../../../../lib/cloud/client";
+import { SIGNUP_CREDITS } from "../../../../lib/billing/catalog";
 import { Modal } from "./StudioChrome";
 
 /**
- * CLOUD ACCOUNT UI (Phase 4 M0): the account + daily credits in the Studio top bar, the first-use consent notice, and
+ * CLOUD ACCOUNT UI (Phase 4): the account, plan and cloud AI credits in the Studio top bar, the first-use consent notice, and
  * `runCloudJob` — the one way editor features start cloud work (consent -> human check -> submit -> wait -> refresh
  * credits). Local editing never depends on any of this: when the server has no cloud setup, it all stays hidden.
  */
@@ -107,49 +108,109 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   );
 }
 
-const hours = (sec: number) => (sec >= 3600 ? `${Math.floor(sec / 3600)} h ${Math.floor((sec % 3600) / 60)} min` : `${Math.max(1, Math.round(sec / 60))} min`);
+const PLAN_NAME: Record<string, string> = { creator: "Creator", pro: "Pro" };
+const shortDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "");
 
 /** Top-bar entry: the credits pill + account. Hidden when the server has no cloud setup. */
 export function CloudAccountButton() {
   const cloud = useCloud();
   const me = cloud?.me;
   if (!cloud || !me?.configured || !me.credits) return null;
-  const low = me.credits.available <= Math.max(1, me.credits.allowance * 0.1);
+  const low = me.signedIn && me.credits.available < 10;
   return (
     <button
       type="button"
       onClick={() => cloud.openAccount()}
       className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption font-semibold tabular-nums transition-colors ${low ? "border-warning-500/50 text-warning-600" : "border-(--color-border) hover:bg-(--color-bg-subtle)"}`}
-      title={`${me.credits.available} of ${me.credits.allowance} free AI credits left today — refills in ${hours(me.credits.resetsInSec)}`}
+      title={me.signedIn ? `${me.credits.available} cloud AI credits left${me.credits.plan ? ` · ${PLAN_NAME[me.credits.plan]} plan` : ""}` : "Sign in to use cloud AI features"}
       data-testid="cloud-credits"
     >
       <Zap className="h-3.5 w-3.5 text-accent-500" fill="currentColor" />
-      {me.credits.available}
-      {!me.signedIn && <span className="ml-0.5 font-medium text-(--color-text-muted)">· Sign in</span>}
+      {me.signedIn ? me.credits.available : <span className="font-medium">Sign in</span>}
     </button>
   );
 }
 
-function AccountDialog({ open, onClose, me }: { open: boolean; onClose: () => void; me: CloudMe | null }) {
+/** Passwordless sign-in (also used on /pricing and /account). */
+export function SignInForm({ lead }: { lead: ReactNode }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<{ kind: "idle" | "sending" | "sent" | "error"; message?: string }>({ kind: "idle" });
-  const c = me?.credits;
+  if (!cloudAuthAvailable) return null;
   return (
-    <Modal open={open} title={me?.signedIn ? "Your account" : "Free AI credits"} onClose={onClose} testId="cloud-account">
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setState({ kind: "sending" });
+        const r = await sendMagicLink(email.trim());
+        setState(r.ok ? { kind: "sent" } : { kind: "error", message: r.error });
+      }}
+    >
+      <p>
+        {lead} No password — we email you a sign-in link. By signing in you confirm you're 18 or older and agree to the{" "}
+        <a href="/terms" target="_blank" rel="noopener" className="underline">terms</a> and{" "}
+        <a href="/privacy" target="_blank" rel="noopener" className="underline">privacy policy</a>.
+      </p>
+      {state.kind === "sent" ? (
+        <p className="flex items-center gap-2 rounded-lg bg-success-500/10 px-3 py-2">
+          <Mail className="h-4 w-4" /> Check {email} for your sign-in link. You can close this.
+        </p>
+      ) : (
+        <div className="flex gap-2">
+          <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="min-w-0 flex-1 rounded-lg border border-(--color-border) bg-(--color-surface) px-3 py-2" aria-label="Email address" />
+          <button type="submit" disabled={state.kind === "sending"} className="flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 font-semibold text-white disabled:opacity-60">
+            {state.kind === "sending" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} Send link
+          </button>
+        </div>
+      )}
+      {state.kind === "error" && <p className="text-danger-600">{state.message}</p>}
+    </form>
+  );
+}
+
+function AccountDialog({ open, onClose, me }: { open: boolean; onClose: () => void; me: CloudMe | null }) {
+  const c = me?.credits;
+  const sources = c
+    ? ([
+        ["plan", c.plan ? `${PLAN_NAME[c.plan]} plan` : "Plan"],
+        ["signup", "Sign-up credits"],
+        ["pack", "Credit packs"],
+        ["admin", "Bonus credits"],
+      ] as const).filter(([k]) => (c.bySource[k]?.available ?? 0) > 0)
+    : [];
+  return (
+    <Modal open={open} title={me?.signedIn ? "Your account" : "Cloud AI credits"} onClose={onClose} testId="cloud-account">
       <div className="flex flex-col gap-5 text-body-sm">
-        {c && (
+        {me?.signedIn && c && (
           <div className="rounded-xl bg-(--color-bg-subtle) p-4">
-            <div className="flex items-baseline justify-between">
+            <div className="flex items-baseline justify-between gap-2">
               <span className="text-h3 font-semibold tabular-nums">
-                {c.available} <span className="text-body-sm font-normal text-(--color-text-muted)">of {c.allowance} credits left today</span>
+                {c.available} <span className="text-body-sm font-normal text-(--color-text-muted)">cloud AI credits</span>
               </span>
+              <span className="rounded-full bg-accent-500/15 px-2 py-0.5 text-caption font-semibold text-accent-600">{c.plan ? PLAN_NAME[c.plan] : "Free"}</span>
             </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-(--color-border)">
-              <div className="h-full bg-accent-500" style={{ width: `${(c.available / Math.max(1, c.allowance)) * 100}%` }} />
+            {sources.length > 0 && (
+              <ul className="mt-2 space-y-0.5 text-caption text-(--color-text-muted)">
+                {sources.map(([k, label]) => (
+                  <li key={k} className="flex justify-between">
+                    <span>{label}</span>
+                    <span className="tabular-nums">
+                      {c.bySource[k]!.available}
+                      {k === "plan" && c.bySource.plan?.expiresAt ? ` · until ${shortDate(c.bySource.plan.expiresAt)}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-caption text-(--color-text-muted)">Credits are only used by cloud AI features. Everything else in the editor is free and unlimited.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <a href="/pricing" target="_blank" rel="noopener" className="rounded-lg bg-primary-500 px-3 py-1.5 font-semibold text-white">
+                {c.plan ? "Buy more credits" : "Get more credits"}
+              </a>
+              <a href="/account" target="_blank" rel="noopener" className="rounded-lg border border-(--color-border) px-3 py-1.5 font-medium">
+                Manage plan
+              </a>
             </div>
-            <p className="mt-2 text-caption text-(--color-text-muted)">
-              Refills to {c.allowance} at 00:00 UTC (in {hours(c.resetsInSec)}). Unused credits don't carry over. Credits are only used by cloud AI features — everything else is free and unlimited.
-            </p>
           </div>
         )}
         {me?.signedIn ? (
@@ -161,36 +222,15 @@ function AccountDialog({ open, onClose, me }: { open: boolean; onClose: () => vo
               <LogOut className="h-3.5 w-3.5" /> Sign out
             </button>
           </div>
-        ) : cloudAuthAvailable ? (
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setState({ kind: "sending" });
-              const r = await sendMagicLink(email.trim());
-              setState(r.ok ? { kind: "sent" } : { kind: "error", message: r.error });
-            }}
-          >
-            <p>
-              <b>Sign in for 50 free credits a day</b> (10 without an account) and to use voice, dubbing and lip sync. No password — we email you a sign-in link. By signing in you confirm you're 18 or older and agree to the{" "}
-              <a href="/terms" target="_blank" rel="noopener" className="underline">terms</a> and{" "}
-              <a href="/privacy" target="_blank" rel="noopener" className="underline">privacy policy</a>.
+        ) : (
+          <>
+            <SignInForm lead={<b>Sign in to get {SIGNUP_CREDITS} free cloud AI credits.</b>} />
+            <p className="text-caption text-(--color-text-muted)">
+              Need more? Plans start at ₹299 a month.{" "}
+              <a href="/pricing" target="_blank" rel="noopener" className="underline">See pricing</a>
             </p>
-            {state.kind === "sent" ? (
-              <p className="flex items-center gap-2 rounded-lg bg-success-500/10 px-3 py-2">
-                <Mail className="h-4 w-4" /> Check {email} for your sign-in link. You can close this.
-              </p>
-            ) : (
-              <div className="flex gap-2">
-                <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="min-w-0 flex-1 rounded-lg border border-(--color-border) bg-(--color-surface) px-3 py-2" aria-label="Email address" />
-                <button type="submit" disabled={state.kind === "sending"} className="flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 font-semibold text-white disabled:opacity-60">
-                  {state.kind === "sending" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} Send link
-                </button>
-              </div>
-            )}
-            {state.kind === "error" && <p className="text-danger-600">{state.message}</p>}
-          </form>
-        ) : null}
+          </>
+        )}
       </div>
     </Modal>
   );
@@ -224,7 +264,7 @@ export function CloudPanel() {
         <Cloud className="h-4 w-4 text-accent-500" /> Cloud AI
         <span className="ml-auto font-normal text-(--color-text-muted) tabular-nums">{me.credits?.available ?? 0} credits left today</span>
       </h3>
-      <p className="text-(--color-text-muted)">Dubbing, voice cloning, AI images and script-to-video arrive here next. They use your free daily credits.</p>
+      <p className="text-(--color-text-muted)">Dubbing, voice cloning, AI images and script-to-video arrive here next. They use your cloud AI credits.</p>
       {echo && (
         <div className="flex flex-col gap-2 rounded-lg bg-(--color-bg-subtle) p-2.5">
           <p className="font-medium">Pipeline check (development)</p>
