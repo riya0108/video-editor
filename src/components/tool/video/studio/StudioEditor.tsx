@@ -46,7 +46,7 @@ import KeyframesPanel from "../composition/KeyframesPanel";
 import EffectsPanel from "../composition/EffectsPanel";
 import TransitionsPanel from "../composition/TransitionsPanel";
 import { transitionWindow } from "../../../../lib/transitions/model";
-import { updateEffectParams, updateMask } from "../../../../lib/timeline/operations";
+import { updateCaptionText as updateCaptionTextOp, updateEffectParams, updateMask } from "../../../../lib/timeline/operations";
 import MasksPanel, { type BackgroundRemovalState } from "../composition/MasksPanel";
 import { canRemoveBackground, generateClipMatte, matteSourceIdFor } from "../../../../lib/composition/matte-generation";
 import type { MaskPatch } from "../../../../lib/masks/model";
@@ -91,6 +91,8 @@ import { AudioExportBox, FinalRenderBox, LayersPanel, PropertiesPanel } from "./
 import { Drawer, FLAT_PANELS, Kbd, Modal, RailButton, SHORTCUTS, Tabs, ToastStack, type InspectorTab, type Toast } from "./StudioChrome";
 import { ASPECTS, AspectGlyph, CanvasSettings, ElementsDrawer, MediaDrawer, TextDrawer, type TextPreset } from "./LibraryDrawers";
 import StartScreen from "./StartScreen";
+import { CloudAccountButton, CloudPanel, CloudProvider } from "./CloudAccount";
+import { ScriptWriterBox, TranslateCaptionsBox } from "./CloudTextTools";
 import { BrandDrawer, StockDrawer } from "./AssetDrawers";
 import { CaptionTemplates, MotionPresetPicker } from "./TemplateGalleries";
 import { AudioToolsSection, BackgroundSwapSection, ClipsPanel, GifExportBox, TranscriptPanel, type Busy } from "./AiToolsPanels";
@@ -927,6 +929,20 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
     const sel = selectedClip?.content.kind === "caption" ? selectedClip.trackId : null;
     return sel ?? (captionTrackId && tl.tracks[captionTrackId]?.kind === "caption" ? captionTrackId : (tl.trackIds.find((t) => tl.tracks[t].kind === "caption") ?? null));
   };
+  /** The text of each caption on a track, in order (what the cloud text tools send). */
+  const captionTexts = (trackId: string | null) =>
+    trackId ? engine.timeline.tracks[trackId].clipIds.map((id) => ({ id, text: (engine.timeline.clips[id].content as { text?: string }).text ?? "" })) : [];
+  /** Cloud caption translation: every cue's new text in ONE undo step; captions deleted meanwhile are skipped. */
+  const applyTranslation = (cues: { id: string; text: string }[], language: string): string | null => {
+    const r = engine.transact((tl) => cues.reduce((t, c) => (t.clips[c.id] && c.text.trim() ? updateCaptionTextOp(t, c.id, c.text) : t), tl));
+    apply(r);
+    if (r.ok) setNotice(`Captions translated into ${language} — undo restores the original.`);
+    return r.ok ? null : r.error.message;
+  };
+  const addScriptText = (text: string, label: string) => {
+    const { width, height } = engine.timeline.composition;
+    apply(engine.addTextLayer({ text, atFrame: frame, durationFrames: 4 * FPS, name: label, style: { fontSize: Math.round(Math.min(width, height) * 0.06), maxWidth: Math.round(width * 0.8) } }));
+  };
   /** A freshly created caption track takes the template picked earlier. */
   const applyPendingCaptionPreset = (trackId: string) => {
     const pending = pendingCaptionPresetRef.current;
@@ -1674,6 +1690,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
             onSplit={(id) => apply(engine.splitClip(id, frame))}
             onMerge={(id) => apply(engine.mergeCaptionWithNext(id))}
           />
+          <TranslateCaptionsBox cues={captionTexts(target)} trackName={target ? timeline.tracks[target].name : null} onApply={applyTranslation} />
           </>
         );
         break;
@@ -1763,6 +1780,13 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
             layers={timeline.trackIds.flatMap((tid) => timeline.tracks[tid].clipIds.map((cid) => ({ id: cid, label: `${timeline.tracks[tid].name}` })))}
           />
         );
+        body = (
+          <>
+            {body}
+            <ScriptWriterBox transcript={captionTexts(captionTargetTrack()).map((c) => c.text.trim()).filter(Boolean).join(" ")} onAddText={addScriptText} />
+            <CloudPanel />
+          </>
+        );
         break;
       case "layers":
         body = <LayersPanel engine={engine} frame={frame} selectedIds={selectedIds} onSelect={setSelection} apply={apply} />;
@@ -1779,6 +1803,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   const iconBtn = "rounded-lg p-2 text-(--color-text-muted) transition-colors hover:bg-(--color-bg-subtle) hover:text-(--color-text) disabled:opacity-35 disabled:hover:bg-transparent";
 
   return (
+    <CloudProvider>
     <div
       className="relative flex h-dvh flex-col overflow-hidden bg-(--color-bg) text-(--color-text)"
       onDragEnter={(e) => {
@@ -1855,6 +1880,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
             <Redo2 className="h-4 w-4" />
           </button>
           <span className="mx-1 h-6 w-px bg-(--color-border)" aria-hidden="true" />
+          <CloudAccountButton />
           <button type="button" onClick={() => setShortcutsOpen(true)} className={iconBtn} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
             <HelpCircle className="h-4 w-4" />
           </button>
@@ -2106,6 +2132,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
         </ul>
       </Modal>
     </div>
+    </CloudProvider>
   );
 }
 

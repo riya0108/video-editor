@@ -1,0 +1,136 @@
+---
+// THE HEADER'S ACCOUNT BUTTON. Signed out: "Sign in". Signed in: initial + "Account", opening a menu (plan, credits, and
+// the sections of /account). It's a plain link to /account until the script below runs, and the account library is only
+// loaded when the menu is opened or signing out. `data-signed-in` on <html> is set before paint by Layout.astro.
+const available = !!(import.meta.env.PUBLIC_SUPABASE_URL && import.meta.env.PUBLIC_SUPABASE_PUBLISHABLE_KEY);
+const item = "flex items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-(--color-bg-subtle) focus-visible:bg-(--color-bg-subtle)";
+const icon = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" } as const;
+---
+
+{
+  available && (
+    <div class="relative" data-account-root>
+      <a
+        href="/account"
+        data-account-button
+        class="flex h-9 items-center gap-2 rounded-full border border-(--color-border-strong) px-3 text-body-sm font-semibold transition-colors hover:bg-(--color-bg-subtle) in-data-signed-in:pl-1"
+      >
+        <svg {...icon} class="in-data-signed-in:hidden"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+        <span class="in-data-signed-in:hidden">Sign in</span>
+        <span data-account-initial aria-hidden="true" class="hidden h-7 w-7 place-items-center rounded-full bg-primary-500 text-caption font-bold text-white in-data-signed-in:grid" />
+        <span class="hidden in-data-signed-in:inline">Account</span>
+      </a>
+      <div
+        id="account-menu"
+        data-account-menu
+        hidden
+        class="absolute right-0 top-full z-50 mt-2 w-72 rounded-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-16 max-sm:w-auto border border-(--color-border) bg-(--color-surface) p-2 text-body-sm shadow-xl"
+      >
+        <div class="px-3 py-2">
+          <p data-account-name class="truncate font-semibold" />
+          <p data-account-email class="truncate text-caption text-(--color-text-muted)" />
+        </div>
+        <a href="/account#credits" class="mx-1 mb-2 flex items-center justify-between rounded-xl border border-(--color-border-strong) px-3 py-2.5 hover:border-primary-500">
+          <span data-account-credits class="font-semibold tabular-nums">Loading…</span>
+          <span data-account-plan class="rounded-full bg-primary-500/15 px-2 py-0.5 text-caption font-semibold" hidden />
+        </a>
+        <nav aria-label="Account" class="flex flex-col font-medium">
+          <a href="/account#profile" class={item}><svg {...icon}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>Profile</a>
+          <a href="/account#billing" class={item}><svg {...icon}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></svg>Plan &amp; billing</a>
+          <a href="/account#settings" class={item}><svg {...icon}><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4" /><circle cx="16" cy="6" r="2" /><circle cx="8" cy="12" r="2" /><circle cx="14" cy="18" r="2" /></svg>Settings</a>
+          <a href="/pricing" class={item}><svg {...icon}><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" /></svg>Get more credits</a>
+          <hr class="mx-1 my-1 border-(--color-border)" />
+          <button type="button" data-account-signout class={`${item} text-left`}><svg {...icon}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>Sign out</button>
+        </nav>
+      </div>
+    </div>
+  )
+}
+
+<script>
+  import { initialOf, readSessionHint } from "../../lib/cloud/session-hint";
+
+  const root = document.querySelector<HTMLElement>("[data-account-root]");
+  if (root) {
+    const el = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-account-${name}]`)!;
+    const button = el<HTMLAnchorElement>("button");
+    const menu = el("menu");
+    const PLAN: Record<string, string> = { creator: "Creator", pro: "Pro" };
+    let signedIn = false;
+
+    const setOpen = (open: boolean) => {
+      menu.hidden = !open;
+      if (signedIn) button.setAttribute("aria-expanded", String(open));
+    };
+
+    const show = () => {
+      const hint = readSessionHint(localStorage);
+      signedIn = !!hint;
+      document.documentElement.toggleAttribute("data-signed-in", signedIn);
+      el("initial").textContent = initialOf(hint);
+      el("name").textContent = hint?.name ?? "Your account";
+      el("email").textContent = hint?.email ?? "";
+      if (signedIn) {
+        button.setAttribute("role", "button");
+        button.setAttribute("aria-controls", "account-menu");
+        button.setAttribute("aria-expanded", String(!menu.hidden));
+      } else {
+        for (const a of ["role", "aria-controls", "aria-expanded"]) button.removeAttribute(a);
+        menu.hidden = true;
+      }
+    };
+
+    const loadCredits = async () => {
+      const credits = el("credits");
+      const plan = el("plan");
+      try {
+        const { fetchMe } = await import("../../lib/cloud/client");
+        const me = await fetchMe();
+        credits.textContent = me.signedIn && me.credits ? `${me.credits.available} credits` : "See your credits";
+        plan.textContent = me.credits?.plan ? (PLAN[me.credits.plan] ?? me.credits.plan) : "Free";
+        plan.hidden = !me.signedIn;
+      } catch {
+        credits.textContent = "See your credits";
+      }
+    };
+
+    button.addEventListener("click", (e) => {
+      // Signed out, or opening in a new tab: an ordinary link to /account.
+      if (!signedIn || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      const open = !!menu.hidden;
+      setOpen(open);
+      if (open) void loadCredits();
+    });
+    button.addEventListener("keydown", (e) => {
+      if (signedIn && e.key === " ") {
+        e.preventDefault();
+        button.click();
+      }
+    });
+    menu.addEventListener("click", (e) => {
+      if ((e.target as Element).closest("a")) setOpen(false);
+    });
+    document.addEventListener("click", (e) => {
+      if (!root.contains(e.target as Node)) setOpen(false);
+    });
+    root.addEventListener("focusout", (e) => {
+      if (e.relatedTarget && !root.contains(e.relatedTarget as Node)) setOpen(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !menu.hidden) {
+        setOpen(false);
+        button.focus();
+      }
+    });
+    el("signout").addEventListener("click", async () => {
+      const { signOut } = await import("../../lib/cloud/client");
+      await signOut();
+      show();
+    });
+    // Signed in or out on this page (lib/cloud/client.ts) or in another tab.
+    window.addEventListener("clipbench:auth", show);
+    window.addEventListener("storage", show);
+    show();
+  }
+</script>

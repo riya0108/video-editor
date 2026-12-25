@@ -1,0 +1,9 @@
+---
+// ACCOUNT: profile, plan and billing, credits, settings. Served without cross-origin isolation so Razorpay's checkout can open (server.mjs).
+import Layout from "../layouts/Layout.astro";
+import { AccountPage } from "../components/billing/AccountPage";
+---
+
+<Layout title="Your account — Clipbench" description="Your Clipbench profile, plan, cloud AI credits and settings.">
+  <AccountPage client:only="react" />
+</Layout>

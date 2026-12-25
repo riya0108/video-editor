@@ -1,0 +1,39 @@
+---
+// REFUNDS AND CANCELLATION — repeats the rules in terms.astro "Plans and payments"; change both together. Also one of
+// the pages the payment provider checks.
+import Layout from "../layouts/Layout.astro";
+import { operator } from "../lib/site/operator";
+
+const updated = "23 December 2026";
+---
+
+<Layout title="Refunds and cancellation — Clipbench" description="How to cancel a Clipbench plan and when payments are refunded.">
+  <article class="mx-auto max-w-3xl px-4 py-12 text-body leading-relaxed sm:px-6 [&_h2]:mt-10 [&_h2]:text-h3 [&_h2]:font-semibold [&_li]:mt-1 [&_p]:mt-3 [&_ul]:mt-3 [&_ul]:list-disc [&_ul]:pl-6">
+    <h1 class="text-h2 font-semibold tracking-tight">Refunds and cancellation</h1>
+    <p class="text-body-sm text-(--color-text-muted)">Last updated {updated}</p>
+
+    <h2>Cancelling a plan</h2>
+    <ul>
+      <li>Cancel anytime under <a href="/account#billing" class="underline">Account → Plan &amp; billing</a>.</li>
+      <li>You keep the plan and its credits until the end of the period you paid for. It then moves to Free, and you won't be charged again.</li>
+      <li>Credits you bought in packs stay in your account.</li>
+    </ul>
+
+    <h2>Refunds for credit packs</h2>
+    <p>You can ask for a refund of a credit pack <b>within 14 days</b> of buying it if you haven't used any of its credits.</p>
+
+    <h2>Refunds for plans</h2>
+    <p>Monthly and yearly plan payments aren't refunded for partly used periods, except where the law requires it or a service failure on our side kept you from using the plan.</p>
+
+    <h2>If a cloud AI job fails</h2>
+    <p>If a job fails on our side, its credits are returned to your account.</p>
+
+    <h2>How to ask for a refund</h2>
+    <p>Write to <a href={`mailto:${operator.email}`} class="underline">{operator.email}</a> from the email address on your account, with the date and amount of the payment. We'll acknowledge your request within 24 hours. Approved refunds go back to the payment method you used, through Razorpay. Banks usually take 5 to 7 working days to show the money.</p>
+
+    <h2>Delivery</h2>
+    <p>Clipbench is a digital service, so nothing is shipped. Plans and credits are added to your account once Razorpay confirms the payment, usually within a few minutes. If yours don't appear, <a href="/contact" class="underline">contact us</a>.</p>
+
+    <p class="mt-8 text-body-sm">See also the <a href="/terms" class="underline">Terms of use</a> and <a href="/pricing" class="underline">Pricing</a>.</p>
+  </article>
+</Layout>

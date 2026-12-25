@@ -1,0 +1,38 @@
+# CLIPBENCH ON ONE ORACLE CLOUD ALWAYS FREE SERVER — see DEPLOY.md. Started by scripts/oracle-deploy.sh, which sends
+# the built image and puts this file and the two env files next to each other on the server.
+#
+# Visitors arrive through a Cloudflare Tunnel: `tunnel` connects OUT to Cloudflare, which serves the domain over HTTPS.
+# Nothing here publishes a port, so the site can't be reached around Cloudflare (TRUST_PROXY relies on that).
+name: clipbench
+
+services:
+  app:
+    image: clipbench # built on your computer and sent here
+    pull_policy: never
+    restart: unless-stopped
+    env_file:
+      - path: server.env
+        format: raw # secrets are taken literally ($ and quotes included)
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      TRUST_PROXY: cloudflare
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 6s
+      start_period: 30s
+    logging: &logs
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.1
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    env_file:
+      - path: tunnel.env
+        format: raw
+    depends_on:
+      app: { condition: service_healthy }
+    logging: *logs

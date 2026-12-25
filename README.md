@@ -42,7 +42,7 @@ npm start                # serves dist/ with security headers on PORT (default 4
 - **Cross-origin isolation** (COOP/COEP/CORP). It's required for multithreaded FFmpeg and AI models; without it they run single-threaded and several times slower.
 - **Content-Security-Policy**, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and HSTS when served over HTTPS.
 
-`npm run preview` runs the same server. Behind a reverse proxy that sets `X-Forwarded-For`, set `TRUST_PROXY=true` so rate limits apply per real client.
+`npm run preview` runs the same server. Behind a reverse proxy, set `TRUST_PROXY` so rate limits apply per real client: `cloudflare` behind a Cloudflare Tunnel (see [DEPLOY.md](DEPLOY.md)), or `true` behind one proxy that appends to `X-Forwarded-For`.
 
 Static hosts (Netlify, Cloudflare Pages, Vercel) get the same headers from `public/_headers` and `vercel.json`. They can't run the `/api` routes, though, so the stock library and link transcription need the Node server.
 
@@ -55,7 +55,7 @@ All optional; see [`.env.example`](.env.example).
 | `PEXELS_API_KEY`, `PIXABAY_API_KEY` | Enable Pexels / Pixabay in the Studio's stock library (free keys). Openverse works without a key. |
 | `STOCK_PROXY_SECRET` | Signs stock download links; set it when running more than one server instance. |
 | `PUBLIC_ALLOW_NONCOMMERCIAL_MODELS` | Turns on features whose AI models are licensed for **non-commercial use only** (caption translation, voice cloning, RMBG-1.4). Leave it off for any commercial deployment. |
-| `TRUST_PROXY` | Use `X-Forwarded-For` for rate limiting (only behind a proxy that overwrites it). |
+| `TRUST_PROXY` | Which header holds the visitor's IP behind a proxy: `cloudflare` (CF-Connecting-IP) or `true` (last `X-Forwarded-For` entry). |
 | `PORT`, `HOST` | Where `npm start` listens. |
 
 ## Licensing

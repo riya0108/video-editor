@@ -26,11 +26,29 @@ export const LIMITS = {
   /** Thumbnails come through here too (20+ per results page), so it's generous. */
   stockFile: { max: 400, windowMs: 60_000 },
   transcribeSource: { max: 5, windowMs: 60_000 },
+  /** Cloud AI: reading balance / job status (polled), creating jobs, requesting upload URLs. */
+  cloudRead: { max: 240, windowMs: 60_000 },
+  cloudCreate: { max: 20, windowMs: 60_000 },
+  cloudUpload: { max: 20, windowMs: 60_000 },
+  cloudAdmin: { max: 30, windowMs: 60_000 },
+  /** Billing: starting checkouts / plan changes (each creates something at the payment provider), and its webhooks. */
+  billing: { max: 10, windowMs: 60_000 },
+  billingWebhook: { max: 600, windowMs: 60_000 },
 } satisfies Record<string, Limit>;
 
+/**
+ * The visitor's IP. Behind a reverse proxy the socket address is the proxy's, so TRUST_PROXY says which header to
+ * believe: "cloudflare" — Cloudflare sets CF-Connecting-IP itself, overwriting anything the client sent (only safe when
+ * the server can't be reached around Cloudflare, e.g. behind a Tunnel); "true" — one trusted proxy, so the LAST
+ * X-Forwarded-For entry (the one that proxy appended; earlier entries are whatever the client sent).
+ */
 export function clientKey(request: Request, clientAddress: string | undefined): string {
-  if (process.env.TRUST_PROXY === "true") {
-    const fwd = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const trust = process.env.TRUST_PROXY;
+  if (trust === "cloudflare") {
+    const ip = request.headers.get("cf-connecting-ip")?.trim();
+    if (ip) return ip;
+  } else if (trust === "true") {
+    const fwd = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
     if (fwd) return fwd;
   }
   return clientAddress || "unknown";

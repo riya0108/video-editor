@@ -1,12 +1,13 @@
 # Security + cross-origin isolation headers for static hosts (Netlify, Cloudflare Pages). Cross-origin isolation is
 # required for SharedArrayBuffer (multithreaded ffmpeg.wasm and AI models). Keep in sync with server.mjs (the Node
 # server used by `npm start`) and vercel.json. Note: static hosts can't run the /api routes (stock library, link
-# transcription) — deploy with `npm start` for those.
+# transcription) — deploy with `npm start` for those. Billing (/pricing, /account, /api/billing) also needs `npm start`:
+# server.mjs serves those pages without isolation so Razorpay's checkout can open.
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https: blob: data:; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; connect-src 'self' https: blob: data:; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()

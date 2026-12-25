@@ -13,7 +13,12 @@ import node from '@astrojs/node';
 const crossOriginIsolationHeaders = {
   name: 'cross-origin-isolation-headers',
   configureServer(server) {
-    server.middlewares.use((/** @type {any} */ _req, /** @type {any} */ res, /** @type {any} */ next) => {
+    server.middlewares.use((/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => {
+      // The billing pages host Razorpay's checkout frame and popups, which isolation would block (see server.mjs).
+      if (/^\/(pricing|account)\/?(\?.*)?$/.test(req.url ?? '')) {
+        res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+        return next();
+      }
       res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
       res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
       next();

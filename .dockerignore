@@ -1,0 +1,17 @@
+# Allow-list: the image gets only what the build and server need. (This folder also holds large local-only data —
+# .claude worktrees, benchmark artifacts, test media — and .env, which must never be baked into an image.)
+*
+!package.json
+!package-lock.json
+!astro.config.mjs
+!tsconfig.json
+!server.mjs
+!src
+!public
+!scripts
+!licenses
+!supabase/prod-ca-2021.crt
+
+# macOS metadata files on external drives
+**/._*
+**/.DS_Store
