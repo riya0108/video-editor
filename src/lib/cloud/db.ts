@@ -112,7 +112,8 @@ export function cloudDb(url = cloudConfig().databaseUrl): pg.Pool {
 export function isConnectionError(e: unknown): boolean {
   const code = (e as { code?: string })?.code;
   if (code && ["ECONNRESET", "ETIMEDOUT", "ECONNREFUSED", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "57P01"].includes(code)) return true;
-  return /Connection terminated|connection timeout|timeout exceeded when trying to connect/i.test((e as Error)?.message ?? "");
+  // "tenant/user ... not found" is what Supabase's pooler answers while the project is paused.
+  return /Connection terminated|connection timeout|timeout exceeded when trying to connect|tenant\/user .* not found/i.test((e as Error)?.message ?? "");
 }
 
 /** Test-only: close and forget the pool. */

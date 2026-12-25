@@ -5,7 +5,7 @@
 import Layout from "../layouts/Layout.astro";
 
 const contact = (import.meta.env.PUBLIC_CONTACT_EMAIL as string | undefined) || "support@bullorbear.in";
-const updated = "18 November 2026";
+const updated = "22 December 2026";
 ---
 
 <Layout title="Privacy — Clipbench" description="How Clipbench handles your files and data.">
@@ -34,7 +34,7 @@ const updated = "18 November 2026";
 
     <h2>Accounts and credits</h2>
     <ul>
-      <li>An account is optional; you need one for cloud AI features. If you sign in, we store your <b>email address</b> to send sign-in links and keep your credits and plan. Sign-in emails are delivered by <b>Brevo</b>. Your browser keeps the sign-in session.</li>
+      <li>An account is optional; you need one for cloud AI features. If you sign in, we store your <b>email address</b> to send sign-in links and keep your credits and plan, and a <b>display name</b> if you choose to add one. Sign-in emails are delivered by <b>Brevo</b>. Your browser keeps the sign-in session.</li>
       <li><b>If you buy a plan or credits</b>, payment is handled by <b>Razorpay</b>, which collects and stores your payment details under its own privacy policy. We receive and keep only what we need to run your plan and for tax records: which plan or pack, amounts, dates, and Razorpay's reference numbers. We never see your card or UPI details.</li>
       <li>For rate limits we use a <b>one-way, salted hash of your IP address</b>, never the address itself.</li>
       <li>To stop automated abuse, cloud AI requests pass a <b>Cloudflare Turnstile</b> check, which Cloudflare runs under its own privacy policy.</li>

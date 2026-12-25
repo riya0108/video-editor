@@ -1,6 +1,7 @@
 /**
  * WHAT WE SELL (shared by the server, the pricing page and the account page) — PHASE4_PLAN.md §2, approved 2026-11-18.
- * Indian prices include 18% GST and are charged in paise through Razorpay. International (USD) prices are listed for
+ * Indian prices are the full amount charged, in paise, through Razorpay. No page may say a price
+ * includes GST unless the seller is registered for it; if that changes, update /pricing, /account and /terms. International (USD) prices are listed for
  * the plan but not sold yet: they need a merchant of record (Paddle or Lemon Squeezy — an open decision).
  */
 
@@ -12,7 +13,7 @@ export interface PlanInfo {
   id: PlanId;
   name: string;
   monthlyCredits: number;
-  /** Price in paise, GST included. */
+  /** Full price in paise. */
   inr: Record<BillingInterval, number>;
   usd: Record<BillingInterval, number>;
   perks: string[];
@@ -62,3 +63,15 @@ export const getPack = (id: string) => PACKS.find((p) => p.id === id);
 
 /** "₹299" / "₹2,990" from paise. */
 export const formatInr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+
+/**
+ * How an account moves to another plan. "now": an upgrade, bought at full price and started at once (unused credits are
+ * kept). "later": anything that would lose time already paid for (a lower plan, or leaving a yearly plan), so the
+ * current plan has to end first.
+ */
+export function planChange(from: { plan: string; interval: BillingInterval }, to: { plan: PlanId; interval: BillingInterval }): "same" | "now" | "later" {
+  if (from.plan === to.plan && from.interval === to.interval) return "same";
+  if (from.interval === "year") return "later";
+  const rank = (id: string) => PLANS.findIndex((p) => p.id === id);
+  return rank(to.plan) > rank(from.plan) || (to.plan === from.plan && to.interval === "year") ? "now" : "later";
+}

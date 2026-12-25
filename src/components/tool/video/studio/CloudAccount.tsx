@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckCircle2, Cloud, Loader2, LogOut, Mail, X, Zap } from "lucide-react";
+import { CheckCircle2, Cloud, Loader2, LogOut, Mail, User, X, Zap } from "lucide-react";
 import { auth, cancelCloudJob, CloudApiError, cloudAuthAvailable, fetchMe, hasConsent, listCloudJobs, rememberConsent, sendMagicLink, signOut, submitJob, waitForJob, type CloudJob, type CloudMe } from "../../../../lib/cloud/client";
+import { initialOf } from "../../../../lib/cloud/session-hint";
 import { SIGNUP_CREDITS } from "../../../../lib/billing/catalog";
 import { Modal } from "./StudioChrome";
 
@@ -122,11 +123,23 @@ export function CloudAccountButton() {
       type="button"
       onClick={() => cloud.openAccount()}
       className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption font-semibold tabular-nums transition-colors ${low ? "border-warning-500/50 text-warning-600" : "border-(--color-border) hover:bg-(--color-bg-subtle)"}`}
-      title={me.signedIn ? `${me.credits.available} cloud AI credits left${me.credits.plan ? ` · ${PLAN_NAME[me.credits.plan]} plan` : ""}` : "Sign in to use cloud AI features"}
+      aria-label={me.signedIn ? `Your account: ${me.credits.available} credits` : undefined}
+      title={me.signedIn ? `Your account · ${me.credits.available} cloud AI credits left${me.credits.plan ? ` · ${PLAN_NAME[me.credits.plan]} plan` : ""}` : "Sign in to use cloud AI features"}
       data-testid="cloud-credits"
     >
-      <Zap className="h-3.5 w-3.5 text-accent-500" fill="currentColor" />
-      {me.signedIn ? me.credits.available : <span className="font-medium">Sign in</span>}
+      {me.signedIn ? (
+        <>
+          <Zap className="h-3.5 w-3.5 text-accent-500" fill="currentColor" />
+          {me.credits.available}
+          <span className="-mr-1.5 grid h-5 w-5 place-items-center rounded-full bg-primary-500 text-[10px] font-bold text-white" aria-hidden="true">
+            {initialOf({ name: null, email: me.email ?? null })}
+          </span>
+        </>
+      ) : (
+        <>
+          <User className="h-3.5 w-3.5" /> Sign in
+        </>
+      )}
     </button>
   );
 }
@@ -208,7 +221,7 @@ function AccountDialog({ open, onClose, me }: { open: boolean; onClose: () => vo
                 {c.plan ? "Buy more credits" : "Get more credits"}
               </a>
               <a href="/account" target="_blank" rel="noopener" className="rounded-lg border border-(--color-border) px-3 py-1.5 font-medium">
-                Manage plan
+                My account
               </a>
             </div>
           </div>

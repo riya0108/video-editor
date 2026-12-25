@@ -50,6 +50,8 @@ const {
             (!stored && window.matchMedia("(prefers-color-scheme: dark)").matches);
           document.documentElement.classList.toggle("dark", isDark);
           document.documentElement.classList.toggle("light", !isDark);
+          // Signed in? (Same key as lib/cloud/session-hint.ts.) Lets the header's account button paint in its final state.
+          if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) document.documentElement.setAttribute("data-signed-in", "");
         } catch (e) {}
       })();
     </script>

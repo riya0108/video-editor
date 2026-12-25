@@ -57,7 +57,7 @@ Core obligations apply from about May 2027 (sources differ; confirm against the 
 - [ ] Re-verify the model licenses listed in MODEL_LICENSES.md before each Phase 4 feature launches.
 
 ### 7. Paid plans and billing (added 2026-11-18)
-Cloud AI is now sold as subscriptions (Creator ₹299/month, Pro ₹799/month, annual options) and credit packs, through Razorpay; prices include GST. See [`/terms`](src/pages/terms.astro) "Credits" and "Plans and payments", and PHASE4_PLAN.md §2.
+Cloud AI is now sold as subscriptions (Creator ₹299/month, Pro ₹799/month, annual options) and credit packs, through Razorpay. The site makes no GST claim (Dec 2026). See [`/terms`](src/pages/terms.astro) "Credits" and "Plans and payments", and PHASE4_PLAN.md §2.
 - [ ] **GST:** registration (threshold, inter-state supply of services), invoice format, and whether Razorpay's receipts suffice or we must issue GST invoices ourselves.
 - [ ] **Recurring payments:** RBI e-mandate rules (pre-debit notification, limits for auto-debit without extra authentication). Confirm Razorpay Subscriptions covers them.
 - [ ] **Consumer law:** Consumer Protection (E-Commerce) Rules 2020 — required disclosures (seller name, address, grievance officer, refund and cancellation policy, price breakdown). Is the refund policy in the terms (unused packs within 14 days; no pro-rata plan refunds unless required) acceptable?

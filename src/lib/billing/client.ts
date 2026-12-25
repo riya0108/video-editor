@@ -48,10 +48,10 @@ interface CheckoutStart {
 
 /**
  * Buys a plan ("creator:month", "pro:year"...) or a pack ("pack100"). Resolves "paid" once Razorpay reports success,
- * "dismissed" if the window was closed; throws a message for the user on errors.
+ * "dismissed" if the window was closed; `replace` confirms an upgrade from the current plan; throws a message for the user on errors.
  */
-export async function checkout(item: string): Promise<"paid" | "dismissed"> {
-  const start = await apiFetch<CheckoutStart>("/api/billing/checkout", { method: "POST", body: JSON.stringify({ item }) });
+export async function checkout(item: string, replace = false): Promise<"paid" | "dismissed"> {
+  const start = await apiFetch<CheckoutStart>("/api/billing/checkout", { method: "POST", body: JSON.stringify({ item, ...(replace ? { replace } : {}) }) });
   const Razorpay = await loadRazorpay();
   return new Promise((resolve, reject) => {
     const rz = new Razorpay({
@@ -83,5 +83,3 @@ export async function waitForPurchase(check: (a: AccountInfo) => boolean): Promi
 }
 
 export const cancelPlan = () => apiFetch<{ ok: true; endsAt: string | null }>("/api/billing/subscription", { method: "POST", body: JSON.stringify({ action: "cancel" }) });
-export const changePlan = (plan: string, interval: "month" | "year") =>
-  apiFetch<{ ok: true; appliesAt: string | null }>("/api/billing/subscription", { method: "POST", body: JSON.stringify({ action: "change", plan, interval }) });

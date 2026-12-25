@@ -15,7 +15,11 @@ export const cloudAuthAvailable = !!(SUPABASE_URL && SUPABASE_KEY);
 let supabase: SupabaseClient | null = null;
 export function auth(): SupabaseClient | null {
   if (!cloudAuthAvailable || typeof window === "undefined") return null;
-  supabase ??= createClient(SUPABASE_URL!, SUPABASE_KEY!, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" } });
+  if (!supabase) {
+    supabase = createClient(SUPABASE_URL!, SUPABASE_KEY!, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" } });
+    // Tells the site header's account button (AccountButton.astro).
+    supabase.auth.onAuthStateChange(() => window.dispatchEvent(new Event("clipbench:auth")));
+  }
   return supabase;
 }
 
@@ -34,8 +38,28 @@ export async function sendMagicLink(email: string): Promise<{ ok: boolean; error
   return error ? { ok: false, error: error.status === 429 ? "Too many sign-in emails — try again in a little while." : error.message } : { ok: true };
 }
 
-export async function signOut(): Promise<void> {
-  await auth()?.auth.signOut();
+/** Signs out of this browser, or of every device the account is signed in on. */
+export async function signOut(scope: "local" | "global" = "local"): Promise<void> {
+  const r = await auth()?.auth.signOut({ scope });
+  if (r?.error) throw new Error(r.error.message);
+}
+
+/** The signed-in user's profile, from their sign-in account. */
+export async function fetchProfile(): Promise<{ name: string; email: string | null; createdAt: string | null } | null> {
+  const user = (await currentSession())?.user;
+  if (!user) return null;
+  const name: unknown = user.user_metadata?.full_name;
+  return { name: typeof name === "string" ? name : "", email: user.email ?? null, createdAt: user.created_at ?? null };
+}
+
+export const MAX_NAME = 60;
+
+/** Saves the optional display name (kept with the sign-in account; empty clears it). */
+export async function saveName(name: string): Promise<void> {
+  const a = auth();
+  if (!a) throw new Error("Sign-in isn't set up on this site.");
+  const { error } = await a.auth.updateUser({ data: { full_name: name.trim().slice(0, MAX_NAME) } });
+  if (error) throw new Error(error.message);
 }
 
 export class CloudApiError extends Error {
@@ -199,6 +223,23 @@ export function hasConsent(feature: string): boolean {
     return (JSON.parse(localStorage.getItem(CONSENT_KEY) ?? "[]") as string[]).includes(feature);
   } catch {
     return false;
+  }
+}
+
+/** Features this browser has agreed to use, and withdrawing that: each asks again before its next use. */
+export function consentCount(): number {
+  try {
+    return (JSON.parse(localStorage.getItem(CONSENT_KEY) ?? "[]") as string[]).length;
+  } catch {
+    return 0;
+  }
+}
+
+export function withdrawConsent(): void {
+  try {
+    localStorage.removeItem(CONSENT_KEY);
+  } catch {
+    /* nothing stored */
   }
 }
 

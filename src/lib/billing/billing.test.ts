@@ -34,6 +34,7 @@ describe("webhook events", () => {
       startedAt: new Date(1_763_000_000_000).toISOString(),
       currentPeriodEnd: new Date(1_765_592_000_000).toISOString(),
       payment: { ref: "pay_1", amountMinor: 29_900, currency: "INR" },
+      replaces: null,
     });
   });
 

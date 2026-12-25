@@ -1,9 +1,9 @@
-// Billing: starts a Razorpay checkout for a plan ("creator:month", "pro:year", ...) or a credit pack ("pack100").
+// Billing: starts a Razorpay checkout for a plan ("creator:month", "pro:year", ...; with replace: true to upgrade) or a credit pack ("pack100").
 // Returns what the checkout window needs; nothing is granted here — only the payment webhook grants credits.
 export const prerender = false;
 
 import type { APIRoute } from "astro";
-import { getPack, getPlan, type BillingInterval, type PackId, type PlanId } from "../../../lib/billing/catalog";
+import { getPack, getPlan, planChange, type BillingInterval, type PackId, type PlanId } from "../../../lib/billing/catalog";
 import { BillingError, createOrder, createSubscription, razorpayConfig, razorpayConfigured } from "../../../lib/billing/razorpay";
 import { cloudConfig } from "../../../lib/cloud/config";
 import { getSubscription } from "../../../lib/cloud/db";
@@ -18,7 +18,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   if (!cloudConfig().databaseUrl || !razorpayConfigured()) return json({ error: { code: "billing_not_configured", message: "Payments aren't set up on this server yet." } }, 503);
   if (!id.userId) return apiError("sign_in_required");
 
-  const body = (await request.json().catch(() => ({}))) as { item?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { item?: unknown; replace?: unknown };
   const item = typeof body.item === "string" ? body.item : "";
   const keyId = razorpayConfig().keyId!;
   try {
@@ -31,10 +31,14 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     const plan = getPlan(planId);
     if (!plan || (interval !== "month" && interval !== "year")) return apiError("invalid_params", "Unknown plan.");
     const current = await getSubscription(id.userId);
+    let replaces: string | undefined;
     if (current && (current.status === "active" || current.status === "past_due")) {
-      return json({ error: { code: "already_subscribed", message: "You already have a plan — change it from your account page." } }, 409);
+      // Only an upgrade the customer confirmed (replace: true) may start a second subscription; the webhook then ends the old one.
+      const upgrade = body.replace === true && current.provider === "razorpay" && planChange(current, { plan: plan.id, interval }) === "now";
+      if (!upgrade) return json({ error: { code: "already_subscribed", message: "You already have a plan. Refresh this page to see how to change it." } }, 409);
+      replaces = current.providerSubId;
     }
-    const sub = await createSubscription(id.userId, plan.id, interval);
+    const sub = await createSubscription(id.userId, plan.id, interval, replaces);
     return json({ provider: "razorpay", keyId, kind: "subscription", subscriptionId: sub.id, email: id.email, description: `Clipbench ${plan.name}, billed ${interval === "month" ? "monthly" : "yearly"}` });
   } catch (e) {
     if (e instanceof BillingError) return json({ error: { code: "billing_error", message: e.message } }, e.status);

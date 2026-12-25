@@ -1,4 +1,5 @@
 ---
+import AccountButton from "./AccountButton.astro";
 ---
 
 <header
@@ -17,7 +18,7 @@
           <path d="m20 9 3-1.6v9.2L20 15" fill="currentColor"></path>
         </svg>
       </span>
-      <span class="text-body font-semibold tracking-tight">Clipbench</span>
+      <span class="text-body font-semibold tracking-tight max-[359px]:hidden">Clipbench</span>
     </a>
 
     <nav class="hidden md:flex items-center gap-1 text-body-sm font-medium" aria-label="Primary">
@@ -93,6 +94,8 @@
       >
         Start editing
       </a>
+
+      <AccountButton />
 
       <button
         id="mobile-menu-toggle"

@@ -1,0 +1,25 @@
+---
+// ABOUT US — also one of the pages the payment provider checks.
+import Layout from "../layouts/Layout.astro";
+import { operator } from "../lib/site/operator";
+---
+
+<Layout title="About us — Clipbench" description="What Clipbench is, how it works and who runs it.">
+  <article class="mx-auto max-w-3xl px-4 py-12 text-body leading-relaxed sm:px-6 [&_h2]:mt-10 [&_h2]:text-h3 [&_h2]:font-semibold [&_li]:mt-1 [&_p]:mt-3 [&_ul]:mt-3 [&_ul]:list-disc [&_ul]:pl-6">
+    <h1 class="text-h2 font-semibold tracking-tight">About Clipbench</h1>
+    <p>Clipbench is an online video and audio editor. You can cut, caption, clean up and export your videos in the browser, without installing anything.</p>
+
+    <h2>Free editing, on your device</h2>
+    <p>The editor is free, and you don't need an account to use it. Your files stay on your device while you edit, because the work happens in your browser rather than on our servers.</p>
+
+    <h2>Optional cloud AI</h2>
+    <p>Some AI features need more computing power than a browser has. They run on our servers and use credits, and each one shows what it will send before you run it for the first time. Credits come with a paid plan or in packs. See <a href="/pricing" class="underline">Pricing</a>.</p>
+
+    <h2>How we make money</h2>
+    <p>We sell plans and credit packs for the cloud AI features. We don't show ads or sell your data. See <a href="/privacy" class="underline">Privacy</a>.</p>
+
+    <h2>Who runs Clipbench</h2>
+    {operator.name && <p>Clipbench is run by <b>{operator.name}</b>.</p>}
+    <p>For questions or help, see <a href="/contact" class="underline">Contact us</a> or write to <a href={`mailto:${operator.email}`} class="underline">{operator.email}</a>.</p>
+  </article>
+</Layout>

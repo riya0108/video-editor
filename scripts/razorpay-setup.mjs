@@ -4,7 +4,7 @@
 //
 //   node scripts/razorpay-setup.mjs
 //
-// Prices come from src/lib/billing/catalog.ts (paise, GST included). Changing a price later means creating a new plan;
+// Prices come from src/lib/billing/catalog.ts (paise, the full amount charged). Changing a price later means creating a new plan;
 // existing subscribers stay on the old one.
 import { existsSync } from "node:fs";
 

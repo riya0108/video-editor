@@ -5,9 +5,10 @@ export const prerender = false;
 
 import { createHash } from "node:crypto";
 import type { APIRoute } from "astro";
-import { getPlan, getPack } from "../../../lib/billing/catalog";
-import { parseRazorpayEvent, razorpayConfig, verifyWebhookSignature } from "../../../lib/billing/razorpay";
-import { eventProcessed, grantCredits, markEventProcessed, recordPayment, upsertSubscription } from "../../../lib/cloud/db";
+import { applySubscription } from "../../../lib/billing/apply";
+import { getPack } from "../../../lib/billing/catalog";
+import { endSubscription, fetchSubscription, parseRazorpayEvent, razorpayConfig, verifyWebhookSignature } from "../../../lib/billing/razorpay";
+import { eventProcessed, getSubscription, grantCredits, markEventProcessed, recordPayment, upsertSubscription } from "../../../lib/cloud/db";
 import { json } from "../../../lib/cloud/http";
 import { clientKey, LIMITS, rateLimit, tooManyRequests } from "../../../lib/net/rate-limit";
 
@@ -27,13 +28,13 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   const eventId = request.headers.get("x-razorpay-event-id") ?? createHash("sha256").update(raw).digest("hex");
   try {
     if (await eventProcessed("razorpay", eventId)) return json({ ok: true, duplicate: true });
+    // Events can arrive out of order ("authenticated" after "charged"), so use the subscription as it is now, not the
+    // snapshot in the event.
+    const sub = event.payload?.subscription;
+    if (sub?.entity?.id && parseRazorpayEvent(event).kind === "subscription") sub.entity = await fetchSubscription(sub.entity.id);
     const action = parseRazorpayEvent(event);
     if (action.kind === "subscription") {
-      await upsertSubscription({ userId: action.userId, plan: action.plan, interval: action.interval, status: action.status, provider: "razorpay", providerSubId: action.providerSubId, startedAt: action.startedAt, currentPeriodEnd: action.currentPeriodEnd, cancelAtPeriodEnd: null });
-      if (action.payment) {
-        const name = `${getPlan(action.plan)?.name ?? action.plan} (${action.interval === "month" ? "monthly" : "yearly"})`;
-        await recordPayment({ provider: "razorpay", ref: action.payment.ref, userId: action.userId, kind: "subscription", item: name, amountMinor: action.payment.amountMinor, currency: action.payment.currency });
-      }
+      await applySubscription(action, { getSubscription, upsertSubscription, recordPayment, endSubscription });
     } else if (action.kind === "pack") {
       await grantCredits({ userId: action.userId, source: "pack", ref: `razorpay:${action.orderId}`, credits: action.credits });
       await recordPayment({ provider: "razorpay", ref: action.orderId, userId: action.userId, kind: "pack", item: `${getPack(action.pack)?.credits ?? action.credits} credits`, amountMinor: action.amountMinor, currency: action.currency });

@@ -67,10 +67,10 @@ export interface RazorpaySubscription {
 }
 
 /** Starts a subscription for the checkout window. Plans renew until cancelled (up to 10 years of cycles). */
-export async function createSubscription(userId: string, plan: PlanId, interval: BillingInterval): Promise<RazorpaySubscription> {
+export async function createSubscription(userId: string, plan: PlanId, interval: BillingInterval, replaces?: string): Promise<RazorpaySubscription> {
   const planId = razorpayConfig().planIds[`${plan}:${interval}`];
   if (!planId) throw new BillingError("That plan isn't set up on this server yet.", 503);
-  return api<RazorpaySubscription>("POST", "/subscriptions", { plan_id: planId, total_count: interval === "month" ? 120 : 10, quantity: 1, customer_notify: 1, notes: { user_id: userId, plan, interval } });
+  return api<RazorpaySubscription>("POST", "/subscriptions", { plan_id: planId, total_count: interval === "month" ? 120 : 10, quantity: 1, customer_notify: 1, notes: { user_id: userId, plan, interval, ...(replaces ? { replaces } : {}) } });
 }
 
 export async function createOrder(userId: string, pack: PackId): Promise<{ id: string; amount: number; currency: string }> {
@@ -83,11 +83,16 @@ export async function cancelSubscription(subId: string): Promise<RazorpaySubscri
   return api("POST", `/subscriptions/${encodeURIComponent(subId)}/cancel`, { cancel_at_cycle_end: 1 });
 }
 
-/** Upgrades apply now; downgrades at the end of the paid period (PHASE4_PLAN.md §2). */
-export async function changeSubscriptionPlan(subId: string, plan: PlanId, interval: BillingInterval, now: boolean): Promise<RazorpaySubscription> {
-  const planId = razorpayConfig().planIds[`${plan}:${interval}`];
-  if (!planId) throw new BillingError("That plan isn't set up on this server yet.", 503);
-  return api("PATCH", `/subscriptions/${encodeURIComponent(subId)}`, { plan_id: planId, schedule_change_at: now ? "now" : "cycle_end", customer_notify: 1 });
+export const fetchSubscription = (subId: string) => api<RazorpaySubscription>("GET", `/subscriptions/${encodeURIComponent(subId)}`);
+
+/**
+ * Ends a subscription at once, for an upgrade. Razorpay can't change the plan of a UPI or e-mandate subscription, so
+ * an upgrade is always a new subscription that replaces the old one. Fine if the old one has already ended.
+ */
+export async function endSubscription(subId: string): Promise<void> {
+  const s = await fetchSubscription(subId);
+  if (["cancelled", "completed", "expired"].includes(s.status)) return;
+  await api("POST", `/subscriptions/${encodeURIComponent(subId)}/cancel`, { cancel_at_cycle_end: 0 });
 }
 
 // ---------------------------------------------------------------------------
@@ -126,6 +131,8 @@ export type BillingAction =
       startedAt: string | null;
       currentPeriodEnd: string | null;
       payment: { ref: string; amountMinor: number; currency: string } | null;
+      /** The subscription an upgrade takes over from. */
+      replaces: string | null;
     }
   | { kind: "pack"; userId: string; pack: PackId; credits: number; orderId: string; amountMinor: number; currency: string }
   | { kind: "ignore"; reason: string };
@@ -167,6 +174,7 @@ export function parseRazorpayEvent(e: RazorpayEvent, planIds = razorpayConfig().
       startedAt: isoFromUnix(s.current_start ?? s.start_at),
       currentPeriodEnd: isoFromUnix(s.current_end),
       payment: name === "subscription.charged" && p?.id ? { ref: p.id, amountMinor: p.amount, currency: p.currency } : null,
+      replaces: notes.replaces || null,
     };
   }
   if (name === "order.paid") {

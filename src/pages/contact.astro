@@ -1,0 +1,32 @@
+---
+// CONTACT US — also one of the pages the payment provider checks. The details come from .env (see operator.ts).
+import Layout from "../layouts/Layout.astro";
+import { operator } from "../lib/site/operator";
+---
+
+<Layout title="Contact us — Clipbench" description="How to reach Clipbench for help, billing questions, refunds and complaints.">
+  <article class="mx-auto max-w-3xl px-4 py-12 text-body leading-relaxed sm:px-6 [&_h2]:mt-10 [&_h2]:text-h3 [&_h2]:font-semibold [&_li]:mt-1 [&_p]:mt-3 [&_ul]:mt-3 [&_ul]:list-disc [&_ul]:pl-6">
+    <h1 class="text-h2 font-semibold tracking-tight">Contact us</h1>
+    <p>Write to us about anything to do with Clipbench: help with the editor, your account, a payment, a refund or a complaint. We'll acknowledge your message within 24 hours.</p>
+
+    <dl class="mt-8 divide-y divide-(--color-border) rounded-2xl border border-(--color-border) bg-(--color-surface) px-5">
+      {operator.name && <div class="py-4 sm:flex sm:gap-6"><dt class="w-32 shrink-0 text-(--color-text-muted)">Run by</dt><dd class="font-medium">{operator.name}</dd></div>}
+      <div class="py-4 sm:flex sm:gap-6"><dt class="w-32 shrink-0 text-(--color-text-muted)">Email</dt><dd class="font-medium"><a href={`mailto:${operator.email}`} class="underline">{operator.email}</a></dd></div>
+      {operator.phone && <div class="py-4 sm:flex sm:gap-6"><dt class="w-32 shrink-0 text-(--color-text-muted)">Phone</dt><dd class="font-medium"><a href={`tel:${operator.phone.replace(/[^+\d]/g, "")}`} class="underline">{operator.phone}</a>{operator.hours && <span class="block font-normal text-(--color-text-muted)">{operator.hours}</span>}</dd></div>}
+      {operator.address && <div class="py-4 sm:flex sm:gap-6"><dt class="w-32 shrink-0 text-(--color-text-muted)">Address</dt><dd class="font-medium">{operator.address}</dd></div>}
+    </dl>
+
+    {operator.grievanceOfficer && <>
+      <h2>Complaints</h2>
+      <p>Our Grievance Officer is <b>{operator.grievanceOfficer}</b>. Write to <a href={`mailto:${operator.email}`} class="underline">{operator.email}</a>{operator.phone && <> or call the number above</>}. We'll acknowledge your complaint within 24 hours and resolve it within one month.</p>
+    </>}
+
+    <h2>What to include</h2>
+    <ul>
+      <li><b>Payments and refunds:</b> the email address on your account, the date and amount, and the Razorpay payment ID from your receipt if you have it. Never send card details, UPI PINs or passwords. See <a href="/refunds" class="underline">Refunds and cancellation</a>.</li>
+      <li><b>Problems with the editor:</b> what you were doing, what happened, and which browser you use.</li>
+      <li><b>Reporting content:</b> a link or copy, and why it's a problem. See <a href="/terms" class="underline">Terms</a>.</li>
+      <li><b>Your personal data:</b> what you'd like to see, correct or delete. See <a href="/privacy" class="underline">Privacy</a>.</li>
+    </ul>
+  </article>
+</Layout>

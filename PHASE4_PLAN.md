@@ -23,7 +23,7 @@ Add the AI features that can't run in a browser: dubbing, voice cloning, script-
 
 ## 2. Plans and credits (approved 2026-11-18)
 
-Cloud AI is paid in **credits**. A plan gives a monthly allowance, and packs top it up. Indian prices include 18% GST; international prices exclude local sales tax or VAT. Figures assume ₹84 = $1.
+Cloud AI is paid in **credits**. A plan gives a monthly allowance, and packs top it up. Indian prices are the full amount charged (the site makes no GST claim; the margins below allow for 18% GST); international prices exclude local sales tax or VAT. Figures assume ₹84 = $1.
 
 | Plan | Price | Cloud credits | Also includes |
 |---|---|---|---|
@@ -37,7 +37,7 @@ Cloud AI is paid in **credits**. A plan gives a monthly allowance, and packs top
 - **Spending order:** a job uses the month's plan credits first, then sign-up credits, then pack credits.
 - **No rollover:** unused plan credits don't roll over. Pack credits never expire.
 - **No anonymous credits.** The 10 credits a day without an account (M0) are removed. Cloud AI needs an account, which also closes the biggest abuse route.
-- **Plan changes:** an upgrade takes effect at once, with the price difference prorated and the new allowance topped up. A downgrade takes effect at renewal.
+- **Plan changes:** an upgrade from a monthly plan takes effect at once as a new subscription at full price, and unused credits are kept (changed 2026-12-25: Razorpay can't change the plan of a UPI subscription, so prorating isn't possible). For a lower plan, or to leave a yearly plan, the current plan is cancelled and the new one chosen when it ends.
 - **Cancelling** keeps the plan until the end of the paid period.
 - **Failed renewal:** after a grace period (3 days), the account drops to Free. Pack credits stay.
 

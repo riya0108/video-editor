@@ -56,6 +56,7 @@ describe("database connection errors", () => {
     expect(isConnectionError(sys("ECONNRESET"))).toBe(true);
     expect(isConnectionError(sys("ETIMEDOUT"))).toBe(true);
     expect(isConnectionError(new Error("Connection terminated unexpectedly"))).toBe(true);
+    expect(isConnectionError(new Error("(ENOTFOUND) tenant/user clipbench_server.abc not found"))).toBe(true); // paused project
     expect(isConnectionError(Object.assign(new Error("insufficient_credits"), { code: "P0001" }))).toBe(false);
     expect(isConnectionError(new Error("syntax error"))).toBe(false);
     expect(isConnectionError(undefined)).toBe(false);
