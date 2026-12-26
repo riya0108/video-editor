@@ -369,7 +369,7 @@ export function BrandDrawer({
               <input type="range" min={0.1} max={1} step={0.05} value={kit.logoOpacity} onChange={(e) => onChange({ logoOpacity: Number(e.target.value) })} className="flex-1 accent-primary-500" />
               <span className="w-9 text-right tabular-nums">{Math.round(kit.logoOpacity * 100)}%</span>
             </label>
-            <button type="button" onClick={onAddLogo} className="rounded-lg bg-primary-500 px-3 py-2 text-caption font-semibold text-white hover:bg-primary-600" data-testid="brand-add-logo">
+            <button type="button" onClick={onAddLogo} className="rounded-lg bg-primary-600 px-3 py-2 text-caption font-semibold text-white hover:bg-primary-700" data-testid="brand-add-logo">
               Add logo to the whole video
             </button>
           </div>

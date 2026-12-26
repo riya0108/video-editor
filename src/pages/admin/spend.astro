@@ -24,7 +24,7 @@ if (Astro.request.method === "POST") {
     if (action === "login") {
       const token = String(form.get("token") ?? "");
       if (isAdminToken(token)) {
-        Astro.cookies.set(ADMIN_COOKIE, adminCookieValue(token), { httpOnly: true, sameSite: "strict", secure: Astro.url.protocol === "https:", path: "/admin", maxAge: 60 * 60 * 12 });
+        Astro.cookies.set(ADMIN_COOKIE, adminCookieValue(token), { httpOnly: true, sameSite: "strict", secure: import.meta.env.PROD, path: "/admin", maxAge: 60 * 60 * 12 });
         return Astro.redirect("/admin/spend", 303);
       }
       error = "That token isn't right.";
@@ -85,7 +85,7 @@ const pct = cap > 0 ? Math.min(100, (committed / cap) * 100) : 0;
         <label class="flex flex-col gap-1 text-body-sm">Admin token
           <input name="token" type="password" autocomplete="current-password" required class="rounded-lg border border-(--color-border) bg-(--color-surface) px-3 py-2" />
         </label>
-        <button class="self-start rounded-lg bg-primary-500 px-4 py-2 text-body-sm font-semibold text-white">Sign in</button>
+        <button class="self-start rounded-lg bg-primary-600 px-4 py-2 text-body-sm font-semibold text-white">Sign in</button>
       </form>
     ) : (
       <div class="mt-6 flex flex-col gap-8">

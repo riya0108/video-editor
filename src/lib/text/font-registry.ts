@@ -29,7 +29,7 @@ export interface RegisteredFont {
 const SHIPPED: Record<string, { weights: number[]; italic?: boolean }> = {
   geist: { weights: [100, 200, 300, 400, 500, 600, 700, 800, 900] }, // @fontsource-variable/geist
   mono: { weights: [100, 200, 300, 400, 500, 600, 700, 800, 900] }, // @fontsource-variable/geist-mono
-  poppins: { weights: [700] },
+  poppins: { weights: [700, 900], italic: true },
   playfair: { weights: [700] },
   caveat: { weights: [700] },
   oswald: { weights: [600] },

@@ -51,9 +51,9 @@ const FEATURE_LABEL: Record<AIFeatureId, string> = {
 };
 
 const KIND_BADGE: Record<ProviderKind, { label: string; cls: string; title: string }> = {
-  "ml-model": { label: "Model", cls: "bg-violet-500/15 text-violet-700 dark:text-violet-300", title: "A trained neural network runs on your device" },
-  "classical-cv": { label: "Classical CV", cls: "bg-sky-500/15 text-sky-700 dark:text-sky-300", title: "A deterministic computer-vision algorithm (no model)" },
-  "signal-processing": { label: "Signal", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300", title: "A deterministic audio-signal algorithm (no model)" },
+  "ml-model": { label: "AI model", cls: "bg-violet-500/15 text-violet-700 dark:text-violet-300", title: "A trained neural network runs on your device" },
+  "classical-cv": { label: "Fast", cls: "bg-sky-500/15 text-sky-700 dark:text-sky-300", title: "Runs straight away, nothing to download" },
+  "signal-processing": { label: "Fast", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300", title: "Runs straight away, nothing to download" },
   heuristic: { label: "Heuristic", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-300", title: "A hand-tuned score over other signals — a suggestion, not a judgement" },
 };
 

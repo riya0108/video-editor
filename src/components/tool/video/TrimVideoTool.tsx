@@ -17,6 +17,7 @@ import {
 } from "../../../lib/ffmpeg/format";
 import { formatTime, toFfmpegTimestamp } from "../../../lib/time";
 import { applyResizeCanvas, DEFAULT_RESIZE_SETTINGS, type ResizeCanvasSettings } from "../../../lib/ffmpeg/resize-canvas-filter";
+import { AAC_ARGS, H264_ARGS } from "../../../lib/ffmpeg/encode-args";
 
 export default function TrimVideoTool() {
   const video = useVideoFile();
@@ -109,18 +110,26 @@ export default function TrimVideoTool() {
             "1",
             "-filter_complex_threads",
             "1",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-crf",
-            "23",
-            "-threads",
-            "1",
-            "-c:a",
-            "aac",
+            ...H264_ARGS,
+            ...AAC_ARGS,
             outputName,
           ],
+          outputName,
+          outputMimeType: "video/mp4",
+        },
+        `trimmed-${stripExtension(video.file.name)}.mp4`,
+      );
+      return;
+    }
+
+    // Copying the video untouched is only possible from its very start: a copy can begin at a keyframe and nowhere else,
+    // and those are often seconds apart. Any later start is re-encoded, so the clip begins on the chosen frame.
+    if (start > 0.02) {
+      const outputName = "output.mp4";
+      await exportState.run(
+        {
+          inputs: [{ name: inputName, data: video.file }],
+          args: ["-ss", toFfmpegTimestamp(start), "-i", inputName, "-t", toFfmpegTimestamp(end - start), ...H264_ARGS, ...AAC_ARGS, outputName],
           outputName,
           outputMimeType: "video/mp4",
         },
@@ -222,7 +231,7 @@ export default function TrimVideoTool() {
             type="button"
             disabled={exportState.isProcessing || trimmedDuration <= 0}
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Scissors size={16} />
             {exportState.isProcessing ? "Trimming…" : "Trim video"}
@@ -249,7 +258,7 @@ export default function TrimVideoTool() {
                 type="button"
                 onClick={togglePlay}
                 aria-label={isPlaying ? "Pause" : "Play"}
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-500 text-white transition-colors hover:bg-primary-600"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-600 text-white transition-colors hover:bg-primary-700"
               >
                 {isPlaying ? (
                   <Pause size={18} />

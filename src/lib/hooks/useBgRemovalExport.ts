@@ -153,7 +153,7 @@ export function useBgRemovalExport() {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const cmd = buildAiCutoutRemovalCommand(input);
+      const cmd = await buildAiCutoutRemovalCommand(input);
       const { blob } = await runFfmpeg({
         ...cmd,
         signal: controller.signal,

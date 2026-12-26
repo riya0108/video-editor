@@ -1,10 +1,10 @@
 // Billing: cancel the signed-in account's plan. POST { action: "cancel" } → stays active until the end of the paid period.
-// Upgrades go through checkout.ts (a new subscription that replaces this one).
+// Also drops a plan that was due to start later. Changes go through checkout.ts (a new subscription that takes over from this one).
 export const prerender = false;
 
 import type { APIRoute } from "astro";
-import { BillingError, cancelSubscription, razorpayConfigured } from "../../../lib/billing/razorpay";
-import { getSubscription, upsertSubscription } from "../../../lib/cloud/db";
+import { BillingError, cancelSubscription, endSubscription, razorpayConfigured } from "../../../lib/billing/razorpay";
+import { clearNextPlan, getBillingState, getSubscription, upsertSubscription } from "../../../lib/cloud/db";
 import { apiError, fromError, json } from "../../../lib/cloud/http";
 import { identify } from "../../../lib/cloud/identity";
 import { LIMITS, rateLimit, tooManyRequests } from "../../../lib/net/rate-limit";
@@ -17,12 +17,19 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   if (!id.userId) return apiError("sign_in_required");
   const body = (await request.json().catch(() => ({}))) as { action?: unknown };
   try {
-    const sub = await getSubscription(id.userId);
-    if (!sub || sub.provider !== "razorpay" || (sub.status !== "active" && sub.status !== "past_due")) return apiError("not_found", "You don't have an active plan.");
-
     if (body.action === "cancel") {
-      const r = await cancelSubscription(sub.providerSubId);
-      await upsertSubscription({ ...sub, status: r.status === "cancelled" ? "cancelled" : sub.status, startedAt: null, cancelAtPeriodEnd: true });
+      const sub = await getSubscription(id.userId);
+      const { next } = await getBillingState(id.userId);
+      const live = sub?.provider === "razorpay" && (sub.status === "active" || sub.status === "past_due");
+      if (!sub || (!live && !next)) return apiError("not_found", "You don't have an active plan.");
+      if (next) {
+        await endSubscription(next.providerSubId);
+        await clearNextPlan(id.userId, next.providerSubId);
+      }
+      if (live && !sub.cancelAtPeriodEnd) {
+        const r = await cancelSubscription(sub.providerSubId);
+        await upsertSubscription({ ...sub, status: r.status === "cancelled" ? "cancelled" : sub.status, startedAt: null, cancelAtPeriodEnd: true });
+      }
       return json({ ok: true, endsAt: sub.currentPeriodEnd });
     }
     return apiError("invalid_params");

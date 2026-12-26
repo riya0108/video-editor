@@ -222,6 +222,30 @@ export async function getSubscription(userId: string, db?: pg.Pool): Promise<Sub
   return { userId: r.user_id as string, plan: r.plan as string, interval: r.billing_interval as "month" | "year", status: r.status as SubscriptionStatus, provider: r.provider as string, providerSubId: r.provider_sub_id as string, currentPeriodEnd: iso(r.current_period_end), cancelAtPeriodEnd: !!r.cancel_at_period_end };
 }
 
+/** A plan approved to start when the current one ends, and which one-time offers the account can still have. */
+export interface BillingState {
+  next: { plan: string; interval: "month" | "year"; providerSubId: string; startsAt: string } | null;
+  firstOffer: boolean;
+  upgradeOffer: boolean;
+}
+
+export async function getBillingState(userId: string, db?: pg.Pool): Promise<BillingState> {
+  const [r] = await call<{ get_billing_state: BillingState }>("select cloud.get_billing_state($1)", [userId], db);
+  return r.get_billing_state;
+}
+
+export async function setNextPlan(o: { userId: string; plan: string; interval: "month" | "year"; providerSubId: string; startsAt: string }, db?: pg.Pool): Promise<void> {
+  await call("select cloud.set_next_plan($1, $2, $3, $4, $5)", [o.userId, o.plan, o.interval, o.providerSubId, o.startsAt], db);
+}
+
+export async function clearNextPlan(userId: string, providerSubId: string, db?: pg.Pool): Promise<void> {
+  await call("select cloud.clear_next_plan($1, $2)", [userId, providerSubId], db);
+}
+
+export async function markOfferUsed(userId: string, offer: "first" | "upgrade", db?: pg.Pool): Promise<void> {
+  await call("select cloud.mark_offer_used($1, $2)", [userId, offer], db);
+}
+
 /** Records a payment for the account's history. False when it was already recorded. */
 export async function recordPayment(o: { provider: string; ref: string; userId: string; kind: "subscription" | "pack"; item: string; amountMinor: number; currency: string }, db?: pg.Pool): Promise<boolean> {
   const [r] = await call<{ record_payment: boolean }>("select cloud.record_payment($1, $2, $3, $4, $5, $6, $7)", [o.provider, o.ref, o.userId, o.kind, o.item, o.amountMinor, o.currency], db);

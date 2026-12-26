@@ -11,6 +11,7 @@ import {
   stripExtension,
   AUDIO_EXT_MIME,
 } from "../../../lib/ffmpeg/format";
+import { audioArgsFor } from "../../../lib/ffmpeg/encode-args";
 
 export default function ReverseAudioTool() {
   const audio = useAudioFile();
@@ -25,7 +26,7 @@ export default function ReverseAudioTool() {
     await exportState.run(
       {
         inputs: [{ name: inputName, data: audio.file }],
-        args: ["-i", inputName, "-af", "areverse", outputName],
+        args: ["-i", inputName, "-af", "areverse", ...audioArgsFor(ext), outputName],
         outputName,
         outputMimeType: AUDIO_EXT_MIME[ext] ?? audio.file.type ?? "audio/mpeg",
       },
@@ -84,7 +85,7 @@ export default function ReverseAudioTool() {
           type="button"
           disabled={exportState.isProcessing}
           onClick={handleExport}
-          className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Rewind size={16} />
           {exportState.isProcessing ? "Reversing…" : "Reverse audio"}

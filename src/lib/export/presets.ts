@@ -95,6 +95,16 @@ export function presetById(id: string): ExportPreset | undefined {
   return EXPORT_PRESETS.find((p) => p.id === id);
 }
 
+/** What a project exports as until someone picks: the preset of its own shape, or its exact size when none fits or a preset would shrink it. */
+export function defaultPresetId(timeline: TimelineModel): PresetId {
+  const { width, height } = timeline.composition;
+  const fits = (["youtube", "youtube-shorts", "square"] as const).find((id) => {
+    const p = presetById(id)!.profile(timeline);
+    return Math.abs(width / height / (p.width / p.height) - 1) < 0.01 && width <= p.width;
+  });
+  return fits ?? "custom";
+}
+
 export function presetProfile(id: PresetId, timeline: TimelineModel): ExportProfile {
   const p = presetById(id);
   if (!p) throw new Error(`Unknown export preset "${id}".`);

@@ -37,6 +37,9 @@ import { buildCaptionsFilter } from "../../../lib/captions/build-captions-filter
 import { measureKaraokeLayouts } from "../../../lib/captions/karaoke-layout";
 import { planCutoutOverlay } from "../../../lib/ffmpeg/person-cutout-filter";
 import { formatTime } from "../../../lib/time";
+import { H264_ARGS, mp4AudioArgs } from "../../../lib/ffmpeg/encode-args";
+import { fitFontSizeToWidth } from "../../../lib/captions/fit-text";
+import { CAPTION_LIST_ARGS, captionPictures, drawTextPicture, needsTextPicture } from "../../../lib/ffmpeg/text-picture";
 
 type Mode = "text" | "captions";
 
@@ -80,6 +83,30 @@ export default function AddTextTool() {
     const outputName = "output.mp4";
     const font = getTextFont(fontId);
 
+    // Also for a long line: drawtext can't wrap, and would run it off the frame.
+    const tooLong = fitFontSizeToWidth(text, fontSize, video.videoWidth - 32, (s) => `400 ${s}px ${font.cssFontFamily}`) < fontSize;
+    if (needsTextPicture(text) || tooLong) {
+      const picture = await drawTextPicture(
+        text,
+        { cssFontFamily: font.cssFontFamily, weight: 400, fontSize, colors: [color], background: withBackground ? { color: "#000000", opacity: 0.45 } : undefined, x, y },
+        video.videoWidth,
+        video.videoHeight,
+      );
+      await exportState.run(
+        {
+          inputs: [
+            { name: inputName, data: video.file },
+            { name: "text.png", data: picture },
+          ],
+          args: ["-i", inputName, "-i", "text.png", "-filter_complex", "[0:v][1:v]overlay=0:0[v]", "-map", "[v]", "-map", "0:a?", ...H264_ARGS, ...mp4AudioArgs(ext), outputName],
+          outputName,
+          outputMimeType: "video/mp4",
+        },
+        `text-${stripExtension(video.file.name)}.mp4`,
+      );
+      return;
+    }
+
     const fontBlob = await fetch(font.url).then((r) => r.blob());
 
     const colorHex = color.replace("#", "0x");
@@ -108,16 +135,8 @@ export default function AddTextTool() {
           inputName,
           "-vf",
           drawtext,
-          "-c:v",
-          "libx264",
-          "-threads",
-          "1",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-c:a",
-          "copy",
+          ...H264_ARGS,
+          ...mp4AudioArgs(ext),
           outputName,
         ],
         outputName,
@@ -149,6 +168,9 @@ export default function AddTextTool() {
     } catch {
       // Fall back to whatever's already loaded; fit measurements will just be less accurate.
     }
+    const pictures = captions.cues.some((c) => needsTextPicture(c.text))
+      ? await captionPictures(captions.cues, captions.style, font.cssFontFamily, video.videoWidth, video.videoHeight)
+      : null;
     const vf = buildCaptionsFilter(
       captions.cues,
       captions.style,
@@ -160,10 +182,9 @@ export default function AddTextTool() {
 
     const cutoutPlan =
       captions.style.occludeByPerson && personCutout.frames.length > 0
-        ? planCutoutOverlay({
+        ? await planCutoutOverlay({
             frames: personCutout.frames,
             timeOffset: 0,
-            windowStart: 0,
             windowEnd: video.duration,
             targetWidth: video.videoWidth,
             targetHeight: video.videoHeight,
@@ -175,23 +196,16 @@ export default function AddTextTool() {
         {
           inputs: [
             { name: inputName, data: video.file },
-            { name: font.ffmpegName, data: fontBlob },
+            ...(pictures?.inputs ?? [{ name: font.ffmpegName, data: fontBlob }]),
           ],
           args: [
             "-i",
             inputName,
-            "-vf",
-            vf,
-            "-c:v",
-            "libx264",
-            "-threads",
-            "1",
-            "-preset",
-            "ultrafast",
-            "-crf",
-            "23",
-            "-c:a",
-            "copy",
+            ...(pictures
+              ? [...CAPTION_LIST_ARGS, "-i", pictures.listName, "-filter_complex", "[0:v][1:v]overlay=0:0[v]", "-map", "[v]", "-map", "0:a?"]
+              : ["-vf", vf]),
+            ...H264_ARGS,
+            ...mp4AudioArgs(ext),
             outputName,
           ],
           outputName,
@@ -204,36 +218,30 @@ export default function AddTextTool() {
 
     let labelCount = 0;
     const newLabel = () => `v${++labelCount}`;
-    const { filters, outLabel } = cutoutPlan.buildFilters(1, "txt", newLabel);
-    const filterComplex = [`[0:v]${vf}[txt]`, ...filters];
+    const filterComplex = ["[0:v]split=2[base][person]", pictures ? "[base][1:v]overlay=0:0[txt]" : `[base]${vf}[txt]`];
+    const cutout = cutoutPlan.cutOut(filterComplex, pictures ? 2 : 1, "person", newLabel);
+    filterComplex.push(`[txt][${cutout}]overlay=0:0[out]`);
 
     await exportState.run(
       {
         inputs: [
           { name: inputName, data: video.file },
-          { name: font.ffmpegName, data: fontBlob },
+          ...(pictures?.inputs ?? [{ name: font.ffmpegName, data: fontBlob }]),
           ...cutoutPlan.inputs,
         ],
         args: [
           "-i",
           inputName,
+          ...(pictures ? [...CAPTION_LIST_ARGS, "-i", pictures.listName] : []),
           ...cutoutPlan.inputArgs,
           "-filter_complex",
           filterComplex.join(";"),
           "-map",
-          `[${outLabel}]`,
+          "[out]",
           "-map",
           "0:a?",
-          "-c:v",
-          "libx264",
-          "-threads",
-          "1",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-c:a",
-          "copy",
+          ...H264_ARGS,
+          ...mp4AudioArgs(ext),
           outputName,
         ],
         outputName,
@@ -300,7 +308,7 @@ export default function AddTextTool() {
               onClick={() => setMode("text")}
               className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-caption font-medium transition-colors ${
                 mode === "text"
-                  ? "bg-primary-500 text-white"
+                  ? "bg-primary-600 text-white"
                   : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
               }`}
             >
@@ -312,7 +320,7 @@ export default function AddTextTool() {
               onClick={() => setMode("captions")}
               className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-caption font-medium transition-colors ${
                 mode === "captions"
-                  ? "bg-primary-500 text-white"
+                  ? "bg-primary-600 text-white"
                   : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
               }`}
             >
@@ -379,7 +387,7 @@ export default function AddTextTool() {
                         }}
                         className={`flex-1 rounded px-3 py-1 text-caption font-medium capitalize transition-colors ${
                           isAtPositionPreset(x, y, p)
-                            ? "bg-primary-500 text-white"
+                            ? "bg-primary-600 text-white"
                             : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                         }`}
                       >
@@ -439,7 +447,7 @@ export default function AddTextTool() {
             type="button"
             disabled={exportState.isProcessing || !canExport}
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {mode === "text" ? <Type size={16} /> : <Captions size={16} />}
             {exportState.isProcessing
@@ -524,7 +532,7 @@ export default function AddTextTool() {
                   type="button"
                   onClick={togglePlay}
                   aria-label={isPlaying ? "Pause" : "Play"}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-500 text-white transition-colors hover:bg-primary-600"
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-600 text-white transition-colors hover:bg-primary-700"
                 >
                   {isPlaying ? (
                     <Pause size={15} />

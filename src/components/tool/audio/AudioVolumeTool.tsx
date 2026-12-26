@@ -12,6 +12,7 @@ import {
   stripExtension,
   AUDIO_EXT_MIME,
 } from "../../../lib/ffmpeg/format";
+import { audioArgsFor, volumeFilter } from "../../../lib/ffmpeg/encode-args";
 
 export default function AudioVolumeTool() {
   const audio = useAudioFile();
@@ -24,12 +25,12 @@ export default function AudioVolumeTool() {
     const ext = guessAudioExtension(audio.file);
     const inputName = `input.${ext}`;
     const outputName = `output.${ext}`;
-    const volumeArg = muted ? "0" : (percent / 100).toFixed(2);
+    const volumeArg = muted ? 0 : percent / 100;
 
     await exportState.run(
       {
         inputs: [{ name: inputName, data: audio.file }],
-        args: ["-i", inputName, "-af", `volume=${volumeArg}`, outputName],
+        args: ["-i", inputName, "-af", volumeFilter(volumeArg), ...audioArgsFor(ext), outputName],
         outputName,
         outputMimeType: AUDIO_EXT_MIME[ext] ?? audio.file.type ?? "audio/mpeg",
       },
@@ -117,7 +118,7 @@ export default function AudioVolumeTool() {
           type="button"
           disabled={exportState.isProcessing}
           onClick={handleExport}
-          className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Volume2 size={16} />
           {exportState.isProcessing ? "Processing…" : "Apply volume"}

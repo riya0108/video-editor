@@ -17,6 +17,7 @@ import {
   stabilizeFilter,
   type StabilizeStrength,
 } from "../../../lib/ffmpeg/video-filters";
+import { H264_ARGS, mp4AudioArgs } from "../../../lib/ffmpeg/encode-args";
 
 const STRENGTHS: { id: StabilizeStrength; label: string }[] = [
   { id: "light", label: "Light" },
@@ -30,7 +31,7 @@ export default function StabilizeVideoTool() {
   const [strength, setStrength] = useState<StabilizeStrength>("standard");
 
   const handleExport = async () => {
-    if (!video.file) return;
+    if (!video.file || !video.videoWidth) return;
     const ext = guessVideoExtension(video.file);
     const inputName = `input.${ext}`;
     const outputName = "output.mp4";
@@ -42,17 +43,9 @@ export default function StabilizeVideoTool() {
           "-i",
           inputName,
           "-vf",
-          stabilizeFilter(strength),
-          "-c:v",
-          "libx264",
-          "-threads",
-          "1",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-c:a",
-          "copy",
+          stabilizeFilter(strength, video.videoWidth, video.videoHeight),
+          ...H264_ARGS,
+          ...mp4AudioArgs(ext),
           outputName,
         ],
         outputName,
@@ -109,7 +102,7 @@ export default function StabilizeVideoTool() {
                   onClick={() => setStrength(s.id)}
                   className={`flex-1 rounded px-4 py-1.5 text-body-sm font-medium transition-colors ${
                     strength === s.id
-                      ? "bg-primary-500 text-white"
+                      ? "bg-primary-600 text-white"
                       : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                   }`}
                 >
@@ -139,7 +132,7 @@ export default function StabilizeVideoTool() {
             type="button"
             disabled={exportState.isProcessing}
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Anchor size={16} />
             {exportState.isProcessing ? "Stabilizing…" : "Stabilize video"}

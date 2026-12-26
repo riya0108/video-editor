@@ -64,14 +64,63 @@ export const getPack = (id: string) => PACKS.find((p) => p.id === id);
 /** "₹299" / "₹2,990" from paise. */
 export const formatInr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
+/** One-time offers in paise, on monthly plans only and once per account: the first plan ever, and Creator → Pro. */
+export const FIRST_MONTH_OFF: Record<PlanId, number> = { creator: 19_900, pro: 39_900 };
+export const UPGRADE_OFF = 29_900;
+
+export interface BillingView {
+  subscription: { plan: string; interval: BillingInterval; status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
+  next: { plan: string; interval: BillingInterval; startsAt: string } | null;
+  firstOffer: boolean;
+  upgradeOffer: boolean;
+}
+
 /**
- * How an account moves to another plan. "now": an upgrade, bought at full price and started at once (unused credits are
- * kept). "later": anything that would lose time already paid for (a lower plan, or leaving a yearly plan), so the
- * current plan has to end first.
+ * What choosing a plan would do for this account. The pages show it and the server charges by it, so both always agree.
+ *  - buy: starts now. `offer` set → `payNow` buys the first month and the full price follows a month later.
+ *  - later: nothing is due; the plan starts, and is first charged, when the time already paid for ends.
+ *  - none: nothing to do (it's the current or the next plan), or not possible right now.
  */
-export function planChange(from: { plan: string; interval: BillingInterval }, to: { plan: PlanId; interval: BillingInterval }): "same" | "now" | "later" {
-  if (from.plan === to.plan && from.interval === to.interval) return "same";
-  if (from.interval === "year") return "later";
+export type Quote =
+  | { kind: "buy"; payNow: number; full: number; offer: "first" | "upgrade" | null; replaces: boolean }
+  | { kind: "later"; full: number; startsAt: string }
+  | { kind: "none"; why: "current" | "scheduled" | "renewing" };
+
+export function quote(v: BillingView, to: { plan: PlanId; interval: BillingInterval }, now = Date.now()): Quote {
+  const full = getPlan(to.plan)!.inr[to.interval];
+  const sub = v.subscription;
+  const live = sub?.status === "active" || sub?.status === "past_due";
+  const paidUntil = sub?.currentPeriodEnd && (live || sub.status === "cancelled") ? new Date(sub.currentPeriodEnd).getTime() : 0;
+  // A start time minutes away could pass before the customer has approved it.
+  const hasPaidTime = paidUntil > now + 30 * 60_000;
+
+  // The same 3 days the database keeps a plan while its renewal is retried; after that it can be bought afresh.
+  if (v.next && !hasPaidTime && new Date(v.next.startsAt).getTime() + 3 * 86_400_000 > now) return { kind: "none", why: "renewing" };
+  if (live && !hasPaidTime && paidUntil + 3 * 86_400_000 > now) return { kind: "none", why: "renewing" };
+  if (!sub || !hasPaidTime) {
+    const off = v.firstOffer && to.interval === "month" ? FIRST_MONTH_OFF[to.plan] : 0;
+    return { kind: "buy", payNow: full - off, full, offer: off ? "first" : null, replaces: !!live };
+  }
+  const same = sub.plan === to.plan && sub.interval === to.interval;
+  if (same && live && !sub.cancelAtPeriodEnd) return { kind: "none", why: "current" };
+  if (v.next?.plan === to.plan && v.next.interval === to.interval) return { kind: "none", why: "scheduled" };
+
+  // An upgrade starts at once, unless that would throw away months already paid for on a yearly plan.
   const rank = (id: string) => PLANS.findIndex((p) => p.id === id);
-  return rank(to.plan) > rank(from.plan) || (to.plan === from.plan && to.interval === "year") ? "now" : "later";
+  const up = rank(to.plan) > rank(sub.plan) || (sub.plan === to.plan && sub.interval === "month" && to.interval === "year");
+  if (up && sub.interval === "month") {
+    const off = v.upgradeOffer && sub.plan === "creator" && to.plan === "pro" && to.interval === "month" ? UPGRADE_OFF : 0;
+    return { kind: "buy", payNow: full - off, full, offer: off ? "upgrade" : null, replaces: live };
+  }
+  return { kind: "later", full, startsAt: sub.currentPeriodEnd! };
+}
+
+/** One calendar month later, as the database counts plan months (31 January → 28 February). */
+export function addMonth(t: Date): Date {
+  const d = new Date(t);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + 1);
+  d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+  return d;
 }

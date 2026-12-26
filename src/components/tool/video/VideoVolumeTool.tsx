@@ -14,6 +14,7 @@ import {
   stripExtension,
   VIDEO_EXT_MIME,
 } from "../../../lib/ffmpeg/format";
+import { audioArgsFor, volumeFilter } from "../../../lib/ffmpeg/encode-args";
 
 export default function VideoVolumeTool() {
   const video = useVideoFile();
@@ -26,7 +27,7 @@ export default function VideoVolumeTool() {
     const ext = guessVideoExtension(video.file);
     const inputName = `input.${ext}`;
     const outputName = `output.${ext}`;
-    const volumeArg = muted ? "0" : (percent / 100).toFixed(2);
+    const volumeArg = muted ? 0 : percent / 100;
 
     await exportState.run(
       {
@@ -37,9 +38,8 @@ export default function VideoVolumeTool() {
           "-c:v",
           "copy",
           "-af",
-          `volume=${volumeArg}`,
-          "-c:a",
-          "aac",
+          volumeFilter(volumeArg),
+          ...audioArgsFor(ext),
           outputName,
         ],
         outputName,
@@ -130,7 +130,7 @@ export default function VideoVolumeTool() {
             type="button"
             disabled={exportState.isProcessing}
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Volume2 size={16} />
             {exportState.isProcessing ? "Processing…" : "Apply volume"}

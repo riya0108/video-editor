@@ -2,29 +2,38 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import {
   ArrowLeftRight,
   Captions,
+  Crop,
   Download,
-  HelpCircle,
+  Hand,
   ImagePlus,
-  Layers,
   Library,
   Loader2,
   Monitor,
   Moon,
+  MousePointer2,
+  MoveHorizontal,
   Music,
   Palette,
+  PanelRight,
   Pause,
   Play,
   Redo2,
+  Scissors,
   ScrollText,
+  Search,
   Shapes,
   SkipBack,
   SkipForward,
   Sparkles,
+  StepBack,
+  StepForward,
   Sun,
+  TextCursorInput,
   Type,
   Undo2,
+  ZoomIn,
 } from "lucide-react";
-import CompositionPreview from "../composition/CompositionPreview";
+import CompositionPreview, { type PreviewApi } from "../composition/CompositionPreview";
 import { TimelineEngine, type EditResult } from "../../../../lib/timeline/engine";
 import { formatTimecode, secondsToFrames } from "../../../../lib/timeline/time-model";
 import { timelineDurationFrames, type CompositionSettings } from "../../../../lib/timeline/model";
@@ -39,13 +48,17 @@ import { activeMotionSlots, applyMotionPreset, type MotionSlot } from "../../../
 import { STICKERS } from "../../../../lib/graphics/stickers";
 import { DEFAULT_BRAND_KIT, loadBrandKit, logoPosition, saveBrandKit, type BrandKit } from "../../../../lib/brand/brand-kit";
 import type { StockItem } from "../../../../lib/stock/providers";
-import TimelinePanel from "../composition/TimelinePanel";
+import TimelinePanel, { type TimelineApi, type TimelineTool } from "../composition/TimelinePanel";
+import { FilmstripStore } from "../../../../lib/composition/filmstrip";
+import { closeGaps, mainTrackId, moveClipsBy, rippleDeleteClips, slipClip } from "../../../../lib/timeline/edit-tools";
 import { classifyImport, describeDecodeFailure, dragHasFiles, filesFromDataTransfer, refineImportKind } from "../../../../lib/composition/media-import";
 import { createCanvasTextMeasurer, FinalRenderer, MediaFrameProvider, resolveClipLayer, safeZones, type ResolvedLayer, type SafeZonePreset } from "../../../../lib/composition";
 import KeyframesPanel from "../composition/KeyframesPanel";
 import EffectsPanel from "../composition/EffectsPanel";
 import TransitionsPanel from "../composition/TransitionsPanel";
+import { applyLook } from "../../../../lib/effects/looks";
 import { transitionWindow } from "../../../../lib/transitions/model";
+import { listTransitionDefinitions } from "../../../../lib/transitions/registry";
 import { updateCaptionText as updateCaptionTextOp, updateEffectParams, updateMask } from "../../../../lib/timeline/operations";
 import MasksPanel, { type BackgroundRemovalState } from "../composition/MasksPanel";
 import { canRemoveBackground, generateClipMatte, matteSourceIdFor } from "../../../../lib/composition/matte-generation";
@@ -79,6 +92,7 @@ import { rippleDeleteRanges } from "../../../../lib/timeline/ripple";
 import { swapBackground, type BackgroundChoice } from "../../../../lib/composition/background-swap";
 import { exportGif } from "../../../../lib/export/gif";
 import type { TimelineModel } from "../../../../lib/timeline/model";
+import { cutoutFor } from "../../../../lib/captions/timeline-bridge";
 import { AUDIO_ROLES, guessAudioRole, isAudibleKind } from "../../../../lib/audio/model";
 import { valueAt } from "../../../../lib/animation/properties";
 import { AssetRegistry } from "../../../../lib/project/asset-registry";
@@ -87,8 +101,13 @@ import { fsAccessAvailable, pickMediaWithHandles } from "../../../../lib/project
 import type { ExportSettingsState, ProjectDocument } from "../../../../lib/project/document";
 import type { ProjectMeta } from "../../../../lib/project/storage";
 import { ProjectFileBar, useProjectPersistence, type PersistenceEditor, type ProjectFileActions } from "../composition/ProjectFileBar";
-import { AudioExportBox, FinalRenderBox, LayersPanel, PropertiesPanel } from "./StudioPanels";
-import { Drawer, FLAT_PANELS, Kbd, Modal, RailButton, SHORTCUTS, Tabs, ToastStack, type InspectorTab, type Toast } from "./StudioChrome";
+import { AudioExportBox, FinalRenderBox, PropertiesPanel } from "./StudioPanels";
+import { Drawer, FLAT_PANELS, Kbd, Modal, RailButton, Splitter, Tabs, ToastStack, type InspectorTab, type Toast } from "./StudioChrome";
+import { ColorPanel, HistoryPanel, LayersPanel } from "./DockPanels";
+import { AudioMeters } from "./Monitors";
+import { CommandSearch, ContextMenu, MenuBar } from "./MenuBar";
+import { flattenMenus, keyLabel, matchesKeys, type Menu } from "./commands";
+import { buildMenus, CANVAS_MENU, CLIP_MENU, DEFAULT_LAYOUT, nearestCut, pickCommands, toolCommands, TOOLS, WORKSPACES, type DockTab, type InOut, type StudioLayout } from "./studio-menus";
 import { ASPECTS, AspectGlyph, CanvasSettings, ElementsDrawer, MediaDrawer, TextDrawer, type TextPreset } from "./LibraryDrawers";
 import StartScreen from "./StartScreen";
 import { CloudAccountButton, CloudPanel, CloudProvider } from "./CloudAccount";
@@ -101,11 +120,12 @@ import { AudioToolsSection, BackgroundSwapSection, ClipsPanel, GifExportBox, Tra
  * CLIPBENCH STUDIO — the full-screen editor. The composition engine (src/lib/composition), timeline engine,
  * audio, captions, masks, AI and export engines are driven from one app shell:
  *
- *   top bar      project name / save state / File menu · canvas size · undo/redo · Export
- *   left rail    Media, Text, Elements, Captions, Audio, Transitions, AI, Layers — each opens a library drawer
+ *   menu bar     every command (studio-menus.ts), project name / save state, search, undo/redo, Export
+ *   tool bar     the editing tools, workspaces, canvas size
+ *   left rail    Media, Text, Elements, Captions, Audio, Transitions, AI — each opens a library drawer
  *   center       the canvas (CompositionPreview) with its transport
- *   right        the inspector for the selection (or the canvas settings when nothing is selected)
- *   bottom       the timeline, resizable
+ *   right dock   properties of the selection on top; Layers and History below
+ *   bottom       the timeline and audio meters, then a status bar
  *
  * A fresh page opens the start screen over an empty editor (so storage and crash recovery are live at once);
  * `demo` boots straight into the sample project instead (the internal composition-preview page).
@@ -114,7 +134,7 @@ import { AudioToolsSection, BackgroundSwapSection, ClipsPanel, GifExportBox, Tra
 const FPS = 30;
 const DEMO_VIDEO_URL = "/videos/hero-phone-demo.mp4";
 
-type RailId = "media" | "stock" | "text" | "elements" | "captions" | "transcript" | "audio" | "transitions" | "ai" | "brand" | "layers";
+type RailId = "media" | "stock" | "text" | "elements" | "captions" | "transcript" | "audio" | "transitions" | "ai" | "brand";
 const RAIL: { id: RailId; label: string; icon: typeof ImagePlus; title: string; subtitle: string }[] = [
   { id: "media", label: "Media", icon: ImagePlus, title: "Media", subtitle: "Upload video, images and audio" },
   { id: "stock", label: "Stock", icon: Library, title: "Stock library", subtitle: "Free videos, photos and music" },
@@ -126,18 +146,29 @@ const RAIL: { id: RailId; label: string; icon: typeof ImagePlus; title: string; 
   { id: "transitions", label: "Transitions", icon: ArrowLeftRight, title: "Transitions", subtitle: "Between clips, or in and out of one" },
   { id: "ai", label: "AI tools", icon: Sparkles, title: "AI tools", subtitle: "Detect, cut and reframe automatically" },
   { id: "brand", label: "Brand", icon: Palette, title: "Brand kit", subtitle: "Your logo, colors and fonts — on every project" },
-  { id: "layers", label: "Layers", icon: Layers, title: "Layers", subtitle: "Top of the list is in front" },
 ];
 
-const TIMELINE_H_KEY = "clipbench.studio.timelineHeight";
-const readTimelineH = () => {
+const LAYOUT_KEY = "clipbench.studio.layout";
+function readLayout(): StudioLayout {
   try {
-    const v = Number(localStorage.getItem(TIMELINE_H_KEY));
-    return v >= 140 && v <= 900 ? v : 250;
+    const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}") as Partial<StudioLayout>;
+    const num = (x: unknown, lo: number, hi: number, d: number) => (typeof x === "number" && x >= lo && x <= hi ? x : d);
+    const D = DEFAULT_LAYOUT;
+    return {
+      ...D,
+      ...v,
+      leftW: num(v.leftW, 240, 560, D.leftW),
+      rightW: num(v.rightW, 260, 560, D.rightW),
+      lowerH: num(v.lowerH, 120, 900, D.lowerH),
+      timelineH: Math.min(num(v.timelineH, 140, 1200, Math.min(D.timelineH, window.innerHeight * 0.32)), Math.round(window.innerHeight * 0.6)),
+      // On a narrow window the properties float over the canvas, so they start closed.
+      right: window.innerWidth >= 1024 && (v.right ?? D.right),
+    };
   } catch {
-    return 250;
+    return DEFAULT_LAYOUT;
   }
-};
+}
+const TOOL_ICONS = { select: MousePointer2, track: MoveHorizontal, blade: Scissors, slip: TextCursorInput, hand: Hand, zoom: ZoomIn } as const;
 
 /** Even dimensions (encoders need them), longest side capped. */
 function canvasFor(width: number, height: number, maxSide: number): { width: number; height: number } {
@@ -145,96 +176,53 @@ function canvasFor(width: number, height: number, maxSide: number): { width: num
   return { width: Math.max(2, Math.round((width * k) / 2) * 2), height: Math.max(2, Math.round((height * k) / 2) * 2) };
 }
 
-/** A transparent-background PNG-like asset (soft glow + star) — exercises real per-pixel alpha from an image source. */
-function makeLogoAsset(): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = 512;
-  c.height = 512;
-  const g = c.getContext("2d")!;
-  const glow = g.createRadialGradient(256, 256, 40, 256, 256, 250);
-  glow.addColorStop(0, "rgba(255,200,60,0.9)");
-  glow.addColorStop(1, "rgba(255,120,0,0)");
-  g.fillStyle = glow;
-  g.fillRect(0, 0, 512, 512);
-  g.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 === 0 ? 200 : 85;
-    const a = (Math.PI / 5) * i - Math.PI / 2;
-    g.lineTo(256 + Math.cos(a) * r, 256 + Math.sin(a) * r);
-  }
-  g.closePath();
-  g.fillStyle = "#fff7d6";
-  g.fill();
-  g.lineWidth = 10;
-  g.strokeStyle = "#f59e0b";
-  g.stroke();
-  return c;
-}
-
-/** Soft-edged ellipse alpha matte — stands in for a background-removal result; any matte with an alpha channel goes through the exact same path. */
-function makeMatteAsset(): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 256;
-  const g = c.getContext("2d")!;
-  g.filter = "blur(10px)";
-  g.fillStyle = "#fff";
-  g.beginPath();
-  g.ellipse(128, 128, 100, 115, 0, 0, Math.PI * 2);
-  g.fill();
-  return c;
-}
-
-/** The sample project: video, transparent PNG, matted picture-in-picture, shapes and a title. */
+/** The sample project: a small finished edit (cuts, a transition, a grade, titles) to look around in. */
 async function buildDemoEngine(provider: MediaFrameProvider, audioStore: AudioSourceStore | null, registry: AssetRegistry): Promise<TimelineEngine> {
-  const { info: demoInfo, durationSec } = await provider.addVideo("demo-video", DEMO_VIDEO_URL, FPS);
+  const { info, durationSec } = await provider.addVideo("demo-video", DEMO_VIDEO_URL, FPS);
   // The video's own soundtrack (decoded in the background; a video without one is simply silent).
-  void audioStore?.add("demo-video", DEMO_VIDEO_URL, "Demo video", { video: true });
-  const logoAsset = makeLogoAsset();
-  const matteAsset = makeMatteAsset();
-  provider.addStill("logo", logoAsset);
-  provider.addStill("matte", matteAsset);
-  registry.setUrl("demo-video", "video", "Demo video", DEMO_VIDEO_URL, { width: demoInfo.width, height: demoInfo.height, durationSec, fps: FPS });
-  await registry.setGenerated("logo", "still", "Logo (generated)", "demo:logo", [{ frame: 0, bytes: await encodePng(logoAsset), width: logoAsset.width, height: logoAsset.height }]);
-  await registry.setGenerated("matte", "still", "Matte (generated)", "demo:matte", [{ frame: 0, bytes: await encodePng(matteAsset), width: matteAsset.width, height: matteAsset.height }]);
-  const durationFrames = Math.max(1, secondsToFrames(durationSec, FPS, "floor"));
-  const engine = new TimelineEngine(FPS, { width: 1920, height: 1080, background: "#000000" });
+  void audioStore?.add("demo-video", DEMO_VIDEO_URL, "Interview.mp4", { video: true });
+  registry.setUrl("demo-video", "video", "Interview.mp4", DEMO_VIDEO_URL, { width: info.width, height: info.height, durationSec, fps: FPS });
+  const total = Math.max(1, secondsToFrames(durationSec, FPS, "floor"));
+  const engine = new TimelineEngine(FPS, { width: 1920, height: 1080, background: "#0b0d10" });
   const must = <T extends object>(r: EditResult<T>) => {
     if (!r.ok) throw r.error;
     return r;
   };
   // Front-most first (trackIds[0] is on top).
   const title = must(engine.addTrack("text", "Title")).track;
-  const badge = must(engine.addTrack("graphic", "Badge")).track;
-  const logo = must(engine.addTrack("image", "Logo (transparent PNG)")).track;
-  const pip = must(engine.addTrack("overlay", "PiP (alpha matte)")).track;
+  const sub = must(engine.addTrack("text", "Subtitle")).track;
+  const accent = must(engine.addTrack("graphic", "Accent line")).track;
   const main = must(engine.addTrack("video", "Main video")).track;
-  const backdrop = must(engine.addTrack("graphic", "Backdrop")).track;
+  const back = must(engine.addTrack("overlay", "Blurred backdrop")).track;
+  const source = { sourceId: "demo-video", sourceDurationFrames: total, label: "Interview.mp4" };
 
-  must(engine.insertClip(backdrop.id, { kind: "graphic", shape: normalizeShapeSpec({ type: "rect", width: 1920, height: 1080, fill: "#312e81", strokeWidth: 0, cornerRadius: 0 }), durationFrames }, 0));
-  const mainClip = must(engine.insertClip(main.id, { kind: "video", source: { sourceId: "demo-video", sourceDurationFrames: durationFrames }, sourceInFrame: 0, sourceOutFrame: durationFrames }, 0)).clip;
-  must(engine.setClipAudio(mainClip.id, { role: "original" }));
+  const backdrop = must(engine.insertClip(back.id, { kind: "overlay", source: { ...source, label: "Backdrop" }, sourceInFrame: 0, sourceOutFrame: total }, 0, { fit: "cover" })).clip;
+  must(engine.addEffect(backdrop.id, "blur", { radius: 70 }));
+  must(engine.addEffect(backdrop.id, "brightness", { amount: -0.3 }));
+  // Same video as the main layer: its copy of the sound is off so the voice isn't doubled.
+  must(engine.setClipAudio(backdrop.id, { muted: true }));
+
+  const clip = must(engine.insertClip(main.id, { kind: "video", source, sourceInFrame: 0, sourceOutFrame: total }, 0, { transform: { x: 1390 } })).clip;
+  must(engine.setClipAudio(clip.id, { role: "original" }));
+  engine.transact((tl) => applyLook(tl, clip.id, "cinema"));
+  if (total > 3 * FPS) {
+    const first = must(engine.splitClip(clip.id, Math.round(total * 0.38)));
+    must(engine.splitClip(first.right.id, Math.round(total * 0.7)));
+    must(engine.addTransition({ fromClipId: first.left.id, toClipId: first.right.id, type: "cross-dissolve" }));
+  }
+
+  const inFrame = Math.round(FPS * 0.5);
   must(
-    engine.insertClip(pip.id, { kind: "overlay", source: { sourceId: "demo-video", sourceDurationFrames: durationFrames }, sourceInFrame: 0, sourceOutFrame: durationFrames }, 0, {
-      transform: { x: 1560, y: 700, scaleX: 0.42, scaleY: 0.42, rotation: -6 },
-      crop: { top: 0.05, bottom: 0.05 },
-      matte: { sourceId: "matte", invert: false },
+    engine.insertClip(accent.id, { kind: "graphic", shape: normalizeShapeSpec({ type: "rect", width: 120, height: 10, fill: "#f2b36b", strokeWidth: 0, cornerRadius: 0 }), durationFrames: total - inFrame }, inFrame, {
+      transform: { x: 220, y: 350 },
     }),
   );
-  must(engine.insertClip(logo.id, { kind: "image", source: { sourceId: "logo" }, durationFrames }, 0, { fit: "none", transform: { x: 200, y: 200, scaleX: 0.5, scaleY: 0.5 }, opacity: 0.9 }));
+  must(engine.insertClip(title.id, { kind: "text", text: "Tell it\nyour way", textStyle: normalizeTextStyle({ fontSize: 150, textAlign: "left", sizing: "box", boxWidth: 860 }), durationFrames: total - inFrame }, inFrame, { transform: { x: 590, y: 545 } }));
   must(
-    engine.insertClip(badge.id, { kind: "graphic", shape: normalizeShapeSpec({ type: "rect", width: 260, height: 84, fill: "#dc2626", stroke: "#ffffff", strokeWidth: 6, cornerRadius: 42 }), durationFrames }, 0, {
-      transform: { x: 1700, y: 120, rotation: 4 },
+    engine.insertClip(sub.id, { kind: "text", text: "A sample project. Move things, cut them, change the colors.", textStyle: normalizeTextStyle({ fontSize: 40, textAlign: "left", sizing: "box", boxWidth: 860 }), durationFrames: total - inFrame * 2 }, inFrame * 2, {
+      transform: { x: 590, y: 800 },
     }),
   );
-  must(
-    engine.insertClip(title.id, { kind: "text", text: "Composition & preview engine", textStyle: normalizeTextStyle({ fontSize: 84, stroke: true, strokeColor: "#000000", strokeWidth: 6, maxWidth: 1400 }), durationFrames }, 0, {
-      transform: { x: 960, y: 940 },
-    }),
-  );
-  // The PiP shows the same video as the main layer — its copy of the soundtrack is muted so the voice isn't doubled.
-  const pipClip = engine.timeline.tracks[pip.id].clipIds[0];
-  must(engine.setClipAudio(pipClip, { muted: true }));
   engine.resetHistory();
   return engine;
 }
@@ -281,15 +269,35 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   /** Background removal (existing matting engine -> matte input), per clip. */
   const [bgRemoval, setBgRemoval] = useState<BackgroundRemovalState & { clipId: string | null }>({ clipId: null, busy: null, error: null, report: null });
   const bgAbortRef = useRef<AbortController | null>(null);
+  /** Person cutouts for caption designs (big word behind the person). */
+  const [captionCut, setCaptionCut] = useState<{ busy: { done: number; total: number; modelFraction?: number; etaSec?: number } | null; error: string | null }>({ busy: null, error: null });
+  const captionCutAbort = useRef<AbortController | null>(null);
 
   // --- shell state (never in the project) ---
   const [showStart, setShowStart] = useState(!demo);
-  const [panel, setPanel] = useState<RailId | null>(demo ? "layers" : "media");
+  const [panel, setPanel] = useState<RailId | null>("media");
   const [inspectorTab, setInspectorTab] = useState("edit");
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportTab, setExportTab] = useState("video");
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [canvasMenu, setCanvasMenu] = useState(false);
-  const [timelineH, setTimelineH] = useState(250);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [layout, setLayoutState] = useState<StudioLayout>(DEFAULT_LAYOUT);
+  const [tool, setTool] = useState<TimelineTool>("select");
+  const [clipboard, setClipboard] = useState<Clip[]>([]);
+  const [inOut, setInOut] = useState<InOut>({ in: null, out: null });
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number; ids: string[] } | null>(null);
+  /** A grade slider mid-drag (see ColorPanel). */
+  const [gradeDraft, setGradeDraft] = useState<TimelineModel | null>(null);
+  const [lookThumb, setLookThumb] = useState<{ clipId: string; url: string } | null>(null);
+  const previewApi = useRef<PreviewApi | null>(null);
+  const timelineApi = useRef<TimelineApi | null>(null);
+  const films = useMemo(() => (provider ? new FilmstripStore(provider) : null), [provider]);
+  /** This render's menus, for the keyboard handler. */
+  const menusRef = useRef<Menu[]>([]);
+  const addMediaRef = useRef<(files: File[]) => void>(() => {});
+  const importInput = useRef<HTMLInputElement>(null);
+  const subtitleInput = useRef<HTMLInputElement>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [recent, setRecent] = useState<ProjectMeta[]>([]);
   const [smallScreenOk, setSmallScreenOk] = useState(false);
@@ -330,10 +338,31 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   const setNotice = useCallback((text: string | null) => text && toast("info", text), [toast]);
 
   useEffect(() => {
-    setTimelineH(readTimelineH());
+    setLayoutState(readLayout());
     setDark(document.documentElement.classList.contains("dark"));
     void loadBrandKit().then(setBrand);
   }, []);
+  const setLayout = useCallback((patch: Partial<StudioLayout>) => setLayoutState((l) => ({ ...l, ...patch })), []);
+  const layoutReady = useRef(false);
+  useEffect(() => {
+    if (!layoutReady.current) {
+      layoutReady.current = true; // the first run still holds the defaults, not what was saved
+      return;
+    }
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+      } catch {
+        /* a remembered layout is a convenience */
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [layout]);
+  useEffect(() => films?.setPaused(playing), [films, playing]);
+  useEffect(() => () => films?.dispose(), [films]);
+  const scopeFrame = useCallback(() => previewApi.current?.output() ?? null, []);
+  const scopeVersion = useCallback(() => previewApi.current?.version() ?? 0, []);
+  const onPreviewView = useCallback(() => bump(), []);
   const updateBrand = useCallback(
     (patch: Partial<BrandKit>) =>
       setBrand((b) => {
@@ -384,6 +413,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
       setCaptionTrackId(null);
       setActiveMask(null);
       setMaskDrawing(null);
+      setInOut({ in: null, out: null });
       player?.update(engine.timeline);
       bump();
     },
@@ -415,7 +445,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
     setBooting("Loading the sample project…");
     try {
       adoptEngine(await buildDemoEngine(provider, audioStore, registry));
-      setPanel("layers");
+      setPanel("media");
     } catch (e) {
       toast("error", `Could not load the sample project: ${(e as Error).message}`);
     } finally {
@@ -559,37 +589,66 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
     if (import.meta.env.DEV && engine) (window as unknown as Record<string, unknown>).__composition = { engine, provider, finalRenderer, measurer, audioStore, player, aiSession, renderDeps };
   }, [engine, provider, finalRenderer, measurer, audioStore, player, aiSession, renderDeps]);
 
-  // --- keyboard: undo/redo, play, frame stepping, export, shortcut sheet ---
+  // --- keyboard: every shortcut comes from the menus, so a key does exactly what its menu item does ---
   useEffect(() => {
+    const typing = (e: Event) => !!(e.target as HTMLElement)?.closest?.("input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable=true]");
     const onKey = (e: KeyboardEvent) => {
-      if (!engine || (e.target as HTMLElement)?.closest("input, textarea, select, [contenteditable=true]")) return;
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "z") {
+      if (e.defaultPrevented || document.querySelector("[aria-modal=true]:not(.hidden *)")) return;
+      const all = flattenMenus(menusRef.current);
+      const hit = all.find(({ command: c }) => (c.keys && matchesKeys(e, c.keys)) || (c.altKeys && matchesKeys(e, c.altKeys)))?.command;
+      // The project bar saves by itself (it also works while typing).
+      if (hit && hit.id !== "save" && hit.id !== "save-as" && (!typing(e) || hit.id === "search" || hit.id === "export")) {
+        if (hit.disabled || !hit.run) return;
+        // Space and arrows belong to a focused button or slider.
+        if (/^( |arrow\w+|home|end)$/.test(hit.keys ?? "") && (e.target as HTMLElement)?.closest("[role=menu], [role=separator], input[type=range]")) return;
         e.preventDefault();
-        if (e.shiftKey) engine.redo();
-        else engine.undo();
-        player?.update(engine.timeline);
-        bump();
-      } else if (mod && e.key.toLowerCase() === "e") {
-        e.preventDefault();
-        setExportOpen(true);
-      } else if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
-        e.preventDefault();
-        setShortcutsOpen((o) => !o);
-      } else if (!mod && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !(e.target as HTMLElement)?.closest("[role=application]")) {
+        hit.run();
+        return;
+      }
+      if (typing(e) || !engine || (e.target as HTMLElement)?.closest("input[type=range]")) return;
+      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         const step = (e.shiftKey ? FPS : 1) * (e.key === "ArrowLeft" ? -1 : 1);
         const d = Math.max(1, timelineDurationFrames(engine.timeline));
         setPlaying(false);
         setFrame((f) => Math.min(d - 1, Math.max(0, f + step)));
-      } else if (e.key === "k" || (e.key === " " && !(e.target as HTMLElement)?.closest("[role=application]"))) {
-        e.preventDefault();
-        setPlaying((p) => !p);
       }
     };
+    // Files copied elsewhere (a screenshot, say) can be pasted straight in.
+    const onPaste = (e: ClipboardEvent) => {
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (typing(e) || files.length === 0) return;
+      e.preventDefault();
+      addMediaRef.current(files);
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [engine, player]);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, [engine]);
+
+  // The Looks tiles show the selected clip's own picture, without its current grade.
+  const lookClip = engine && engine.selection.selectedClipIds.size === 1 ? engine.timeline.clips[[...engine.selection.selectedClipIds][0]] : undefined;
+  useEffect(() => {
+    const c = lookClip?.content;
+    if (!films || !lookClip || inspectorTab !== "color" || lookThumb?.clipId === lookClip.id || !c || !("source" in c) || !c.source) return;
+    const sourceId = c.source.sourceId;
+    const at = isTrimmableContent(c) ? (c.sourceInFrame + (c.sourceOutFrame - c.sourceInFrame) / 3) / FPS : 0;
+    const draw = () => {
+      const t = films.tile(sourceId, at);
+      if (!t) return false;
+      const small = document.createElement("canvas");
+      small.width = 160;
+      small.height = 120;
+      const k = Math.max(160 / t.width, 120 / t.height);
+      small.getContext("2d")!.drawImage(t, (160 - t.width * k) / 2, (120 - t.height * k) / 2, t.width * k, t.height * k);
+      setLookThumb({ clipId: lookClip.id, url: small.toDataURL("image/jpeg", 0.8) });
+      return true;
+    };
+    if (!draw()) return films.onChange(() => void draw());
+  }, [films, lookClip, inspectorTab, lookThumb]);
 
   /**
    * Adds picked/dropped files to the project:
@@ -729,34 +788,14 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
       }
     : undefined;
 
-  const resizeTimeline = (e: React.PointerEvent) => {
-    e.preventDefault();
-    const y0 = e.clientY;
-    const h0 = timelineH;
-    let h = h0;
-    const move = (ev: PointerEvent) => {
-      h = Math.round(Math.min(window.innerHeight * 0.65, Math.max(140, h0 + (y0 - ev.clientY))));
-      setTimelineH(h);
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      try {
-        localStorage.setItem(TIMELINE_H_KEY, String(h));
-      } catch {
-        /* a remembered height is a convenience */
-      }
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
+  addMediaRef.current = (files) => void addMediaFiles(files);
 
   const toggleTheme = () => {
     const next = !document.documentElement.classList.contains("dark");
     document.documentElement.classList.toggle("dark", next);
     document.documentElement.classList.toggle("light", !next);
     try {
-      localStorage.setItem("theme", next ? "dark" : "light");
+      localStorage.setItem("studio-theme", next ? "dark" : "light");
     } catch {
       /* theme choice is a convenience */
     }
@@ -846,8 +885,8 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
     setNotice(`Exported ${cues.length} captions as ${format === "srt" ? "SRT" : format === "vtt" ? "WebVTT" : "WebVTT with word timings"}.`);
     (window as unknown as Record<string, unknown>).__lastSubtitleExport = text; // dev verification hook
   };
-  const addTransitionAt = (fromClipId: string | null, toClipId: string | null) => {
-    const r = engine.addTransition({ fromClipId, toClipId, type: fromClipId && toClipId ? "cross-dissolve" : "fade" });
+  const addTransitionAt = (fromClipId: string | null, toClipId: string | null, type = fromClipId && toClipId ? "cross-dissolve" : "fade") => {
+    const r = engine.addTransition({ fromClipId, toClipId, type });
     apply(r);
     if (r.ok) selectTransition(r.transition.id);
   };
@@ -1274,46 +1313,107 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
    * (video: every frame of the clip), its alpha becomes a matte source, and the layer's matte points at it —
    * ONE undo step, fully non-destructive (remove/invert/combine with masks any time).
    */
+  /** Runs the matting engine over a clip and stores the result in the project; the caller decides what points at it. */
+  const makeMatte = async (clip: Clip, signal: AbortSignal, onProgress: (p: { done: number; total: number; modelFraction?: number; etaSec?: number }) => void) => {
+    // Time-left estimate from the frames done so far, timed from the first finished frame (so the model download/load doesn't skew it).
+    let timing: { at: number; done: number } | null = null;
+    const out = await generateClipMatte(provider, clip, {
+      fps: FPS,
+      signal,
+      onProgress: (pr) => {
+        let etaSec: number | undefined;
+        if (pr.phase === "frames" && pr.done > 0) {
+          timing ??= { at: performance.now(), done: pr.done };
+          const n = pr.done - timing.done;
+          if (n >= 3) etaSec = (((performance.now() - timing.at) / 1000) * (pr.total - pr.done)) / n;
+        }
+        onProgress({ done: pr.done, total: pr.total, modelFraction: pr.modelFraction, etaSec });
+      },
+    });
+    const sourceId = matteSourceIdFor(clip);
+    const label = `Background removal (${clip.content.source?.label ?? clip.id})`;
+    // The matte exists only here: it goes into the project (still: PNG; video: its matte-track chunks) before anything points at it.
+    if (out.kind === "still") {
+      provider.addStill(sourceId, out.image);
+      await registry.setGenerated(sourceId, "still", label, "background-removal", [{ frame: 0, bytes: await encodePng(out.image), width: out.image.width, height: out.image.height }]);
+    } else {
+      const chunks = out.chunks.map((c) => c.bytes);
+      provider.addMatteTrack(sourceId, chunks);
+      await registry.setGenerated(sourceId, "matte-track", label, "background-removal", out.chunks.map((c) => ({ frame: c.firstFrame, bytes: c.bytes, width: out.width, height: out.height })));
+    }
+    return { sourceId, report: out.report };
+  };
+
   const removeBackground = async (clip: Clip) => {
     bgAbortRef.current?.abort();
     const ac = new AbortController();
     bgAbortRef.current = ac;
     setBgRemoval({ clipId: clip.id, busy: { done: 0, total: 1 }, error: null, report: null });
-    // Time-left estimate from the frames done so far, timed from the first finished frame (so the model download/load doesn't skew it).
-    let timing: { at: number; done: number } | null = null;
     try {
-      const out = await generateClipMatte(provider, clip, {
-        fps: FPS,
-        signal: ac.signal,
-        onProgress: (pr) => {
-          let etaSec: number | undefined;
-          if (pr.phase === "frames" && pr.done > 0) {
-            timing ??= { at: performance.now(), done: pr.done };
-            const n = pr.done - timing.done;
-            if (n >= 3) etaSec = (((performance.now() - timing.at) / 1000) * (pr.total - pr.done)) / n;
-          }
-          setBgRemoval((s) => (s.clipId === clip.id ? { ...s, busy: { done: pr.done, total: pr.total, modelFraction: pr.modelFraction, etaSec } } : s));
-        },
-      });
-      const sourceId = matteSourceIdFor(clip);
-      const label = `Background removal (${clip.content.source?.label ?? clip.id})`;
-      // The matte exists only here: it goes into the project (still: PNG; video: its matte-track chunks) before the layer points at it.
-      if (out.kind === "still") {
-        provider.addStill(sourceId, out.image);
-        await registry.setGenerated(sourceId, "still", label, "background-removal", [{ frame: 0, bytes: await encodePng(out.image), width: out.image.width, height: out.image.height }]);
-      } else {
-        const chunks = out.chunks.map((c) => c.bytes);
-        provider.addMatteTrack(sourceId, chunks);
-        await registry.setGenerated(sourceId, "matte-track", label, "background-removal", out.chunks.map((c) => ({ frame: c.firstFrame, bytes: c.bytes, width: out.width, height: out.height })));
-      }
+      const { sourceId, report } = await makeMatte(clip, ac.signal, (busy) => setBgRemoval((s) => (s.clipId === clip.id ? { ...s, busy } : s)));
       const current = engine.timeline.clips[clip.id];
       if (current) apply(engine.setClipVisualsAtFrame({ [clip.id]: { matte: { sourceId, invert: false, decontaminate: true } } }, frame));
-      setBgRemoval({ clipId: clip.id, busy: null, error: null, report: out.report });
+      setBgRemoval({ clipId: clip.id, busy: null, error: null, report });
     } catch (e) {
       const aborted = (e as { name?: string })?.name === "AbortError";
       setBgRemoval({ clipId: clip.id, busy: null, error: aborted ? null : (e as Error).message, report: null });
     } finally {
       if (bgAbortRef.current === ac) bgAbortRef.current = null;
+    }
+  };
+
+  /** The front-most picture under each caption: what a design's big word would stand behind, and which of them still need a cutout. */
+  const captionSubjects = (tl: TimelineModel, trackId: string) => {
+    const track = tl.tracks[trackId];
+    const below = tl.trackIds.slice(tl.trackIds.indexOf(trackId) + 1).map((id) => tl.tracks[id]).filter((t) => t.visible && t.kind !== "audio");
+    const subjects = new Map<string, Clip>();
+    for (const id of track.clipIds) {
+      const cap = tl.clips[id];
+      const end = clipTimelineEnd(cap);
+      for (let f = cap.timelineStart; f < end; ) {
+        const hit = below.flatMap((t) => t.clipIds.map((c) => tl.clips[c])).find((c) => canRemoveBackground(c) && f >= c.timelineStart && f < clipTimelineEnd(c));
+        if (hit) subjects.set(hit.id, hit);
+        f = hit ? clipTimelineEnd(hit) : f + FPS;
+      }
+    }
+    const cutouts = track.caption?.cutouts;
+    const covered = (c: Clip) => {
+      if (c.visual?.matte) return true;
+      const src = c.content.source!.sourceId;
+      const [a, b] = isTrimmableContent(c.content) ? [c.content.sourceInFrame, c.content.sourceOutFrame - 1] : [0, 0];
+      return !!cutoutFor(cutouts, src, a) && !!cutoutFor(cutouts, src, b);
+    };
+    return { subjects: [...subjects.values()], needed: [...subjects.values()].filter((c) => !covered(c)) };
+  };
+
+  /** Cuts the person out of every clip under the captions (the picture itself is left alone) so a design's big word can go behind them. */
+  const cutOutForCaptions = async (trackId: string) => {
+    captionCutAbort.current?.abort();
+    const ac = new AbortController();
+    captionCutAbort.current = ac;
+    const { needed } = captionSubjects(engine.timeline, trackId);
+    const lengths = needed.map((c) => (isTrimmableContent(c.content) ? c.content.sourceOutFrame - c.content.sourceInFrame : 1));
+    const total = lengths.reduce((a, b) => a + b, 0) || 1;
+    setCaptionCut({ busy: { done: 0, total }, error: null });
+    try {
+      let before = 0;
+      const made: string[] = [];
+      for (const [i, clip] of needed.entries()) {
+        const { sourceId } = await makeMatte(clip, ac.signal, (pr) => {
+          const rest = lengths.slice(i + 1).reduce((a, b) => a + b, 0);
+          const etaSec = pr.etaSec !== undefined && pr.total > pr.done ? pr.etaSec * (1 + rest / (pr.total - pr.done)) : pr.etaSec;
+          if (captionCutAbort.current === ac) setCaptionCut({ busy: { done: before + pr.done, total, modelFraction: i === 0 ? pr.modelFraction : undefined, etaSec }, error: null });
+        });
+        made.push(sourceId);
+        before += lengths[i];
+      }
+      const track = engine.timeline.tracks[trackId];
+      if (track && made.length) apply(engine.setCaptionTrackSettings(trackId, { cutouts: [...(track.caption?.cutouts ?? []), ...made] }));
+      if (captionCutAbort.current === ac) setCaptionCut({ busy: null, error: null });
+    } catch (e) {
+      if (captionCutAbort.current === ac) setCaptionCut({ busy: null, error: (e as { name?: string })?.name === "AbortError" ? null : (e as Error).message });
+    } finally {
+      if (captionCutAbort.current === ac) captionCutAbort.current = null;
     }
   };
   // Dev-only test handle: the same actions the UI buttons run (persistence tests build projects through them).
@@ -1325,8 +1425,8 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   const tabs: InspectorTab[] = selectedClip
     ? [
         { id: "edit", label: isVisual ? "Edit" : "Audio" },
+        ...(isVisual ? [{ id: "color", label: "Color" }, { id: "effects", label: "Effects" }, { id: "cutout", label: "Cutout" }] : []),
         ...(isVisual && isAudible ? [{ id: "audio", label: "Audio" }] : []),
-        ...(isVisual ? [{ id: "effects", label: "Effects" }, { id: "cutout", label: "Cutout" }] : []),
         { id: "motion", label: "Motion" },
       ]
     : [];
@@ -1402,25 +1502,18 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
       return (
         <div className="flex flex-col gap-6 px-4 py-4">
           <CanvasSettings composition={timeline.composition} onChange={setComposition} brandColors={brand.colors} />
-          <div className="rounded-xl bg-(--color-bg-subtle) p-3 text-caption text-(--color-text-muted)">
-            <p className="mb-2 font-medium text-(--color-text)">Tips</p>
-            <ul className="space-y-1.5">
-              <li>Click a layer on the canvas to edit it. Shift-click or drag a marquee to select several.</li>
-              <li>Drag handles to scale, the knob to rotate. Drag from the rulers to add guides.</li>
-              <li>
-                Press <Kbd>?</Kbd> for every keyboard shortcut.
-              </li>
-            </ul>
-          </div>
+          <ul className="space-y-1.5 border-t border-(--color-border) pt-4 text-[12px] text-(--color-text-muted)">
+            <li>Select a clip on the canvas or the timeline to edit it here.</li>
+            <li>
+              Looking for something? Press <Kbd>{keyLabel("mod+k")}</Kbd> and type it.
+            </li>
+          </ul>
         </div>
       );
     }
     const clip = selectedClip;
     return (
       <div className="flex flex-col">
-        <div className="sticky top-0 z-10 bg-(--color-surface) px-3 pt-1 pb-2">
-          <Tabs tabs={tabs} active={tab} onChange={setInspectorTab} />
-        </div>
         <div className={FLAT_PANELS}>
           {tab === "edit" &&
             (isVisual ? (
@@ -1475,6 +1568,9 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
               audioPanel(clip)
             ))}
           {tab === "audio" && audioPanel(clip)}
+          {tab === "color" && (
+            <ColorPanel key={clip.id} timeline={timeline} clip={clip} frame={frame} locked={locked} thumbnail={lookThumb?.clipId === clip.id ? lookThumb.url : null} onDraft={setGradeDraft} apply={(edit) => apply(engine.transact(edit))} scope={{ frame: scopeFrame, version: scopeVersion }} />
+          )}
           {tab === "effects" && (
             <EffectsPanel
               clip={clip}
@@ -1660,6 +1756,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
         break;
       case "captions": {
         const target = captionTargetTrack();
+        const subjects = target ? captionSubjects(timeline, target) : { subjects: [], needed: [] };
         body = (
           <>
           <CaptionTemplates activePresetId={target ? (timeline.tracks[target].caption?.presetId ?? null) : null} hasCaptions={!!target} pendingId={pendingCaptionPreset} onPick={pickCaptionTemplate} />
@@ -1689,6 +1786,10 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
             onDelete={(id) => apply(engine.deleteClips([id]))}
             onSplit={(id) => apply(engine.splitClip(id, frame))}
             onMerge={(id) => apply(engine.mergeCaptionWithNext(id))}
+            onEmphasis={(id, n) => apply(engine.setCaptionEmphasis(id, n))}
+            cutout={{ ...captionCut, needed: subjects.needed.length, made: subjects.subjects.length > 0 }}
+            onCutout={(id) => void cutOutForCaptions(id)}
+            onCancelCutout={() => captionCutAbort.current?.abort()}
           />
           <TranslateCaptionsBox cues={captionTexts(target)} trackName={target ? timeline.tracks[target].name : null} onApply={applyTranslation} />
           </>
@@ -1718,7 +1819,15 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
                 }}
               />
             </label>
-            {selectedClip && isAudible ? (
+            {selectedClip && isAudible && layout.right ? (
+              // The properties panel shows these already.
+              tab !== "audio" &&
+              isVisual && (
+                <button type="button" onClick={() => setInspectorTab("audio")} className="rounded-lg border border-(--color-border) px-3 py-2 text-left text-[12px] hover:bg-(--studio-hover)">
+                  Volume, fades and gain of {clipName(selectedClip)}
+                </button>
+              )
+            ) : selectedClip && isAudible ? (
               <div className={`rounded-xl border border-(--color-border) ${FLAT_PANELS}`}>{audioPanel(selectedClip)}</div>
             ) : (
               <p className="rounded-xl bg-(--color-bg-subtle) px-3 py-3 text-caption text-(--color-text-muted)">Select a video or audio clip on the timeline to set its volume, fades and gain, or to normalize it.</p>
@@ -1745,17 +1854,29 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
           </div>
         );
         break;
-      case "transitions":
-        body =
-          selectedTransition || isVisual ? (
-            transitionsPanel
-          ) : (
-            <div className="mx-2 rounded-xl bg-(--color-bg-subtle) px-4 py-6 text-center text-caption text-(--color-text-muted)">
-              <ArrowLeftRight className="mx-auto mb-2 h-6 w-6 text-(--color-text-faint)" />
-              Select a clip to fade it in or out, or click <b>＋</b> where two clips meet on the timeline to add a cross-dissolve, slide, push, wipe or zoom.
-            </div>
-          );
+      case "transitions": {
+        const cut = nearestCut(timeline, frame, selectedClip?.trackId ?? mainTrackId(timeline));
+        body = (
+          <div className="flex flex-col gap-4">
+            <section className="px-2">
+              <h3 className="studio-heading">At the cut nearest the playhead</h3>
+              <div className="grid grid-cols-2 gap-1.5">
+                {listTransitionDefinitions()
+                  .filter((d) => d.type !== "cut")
+                  .map((d) => (
+                    <button key={d.type} type="button" disabled={!cut} onClick={() => addTransitionAt(cut![0], cut![1], d.type)} title={d.description} data-transition-type={d.type} className="group overflow-hidden rounded-md border border-(--color-border) text-left hover:border-primary-400 disabled:opacity-45">
+                      <TransitionSample type={d.type} />
+                      <span className="block truncate px-2 py-1.5 text-[12px]">{d.label}</span>
+                    </button>
+                  ))}
+              </div>
+              {!cut && <p className="mt-2 text-[12px] text-(--color-text-muted)">A transition goes between two clips that touch. Split a clip or add a second one first.</p>}
+            </section>
+            {(selectedTransition || isVisual) && <div className="border-t border-(--color-border) pt-3">{transitionsPanel}</div>}
+          </div>
+        );
         break;
+      }
       case "ai":
         body = aiSession && (
           <AIPanel
@@ -1788,19 +1909,117 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
           </>
         );
         break;
-      case "layers":
-        body = <LayersPanel engine={engine} frame={frame} selectedIds={selectedIds} onSelect={setSelection} apply={apply} />;
-        break;
     }
     return (
-      <Drawer title={def.title} subtitle={def.subtitle} onClose={() => setPanel(null)}>
+      <Drawer title={def.title} subtitle={def.subtitle} width={layout.leftW} onClose={() => setPanel(null)}>
         {body}
       </Drawer>
     );
   })();
 
   const aspectNow = ASPECTS.find((a) => a.width === timeline.composition.width && a.height === timeline.composition.height);
-  const iconBtn = "rounded-lg p-2 text-(--color-text-muted) transition-colors hover:bg-(--color-bg-subtle) hover:text-(--color-text) disabled:opacity-35 disabled:hover:bg-transparent";
+  /** Any tool ends cropping, like in every other editor. */
+  const pickTool = (t: TimelineTool) => {
+    previewApi.current?.setMode("transform");
+    setTool(t);
+  };
+  const openTab = (id: string) => {
+    setInspectorTab(id);
+    setLayout({ right: true });
+  };
+  const applyWorkspace = (id: string, reset = false) => {
+    const w = WORKSPACES.find((x) => x.id === id)!;
+    setLayoutState((l) => ({ ...(reset ? DEFAULT_LAYOUT : l), ...w.layout, timelineH: Math.min(w.layout.timelineH ?? 290, Math.round(window.innerHeight * 0.36)), workspace: id }));
+    setPanel(w.panel as RailId | null);
+    setInspectorTab(w.tab);
+  };
+  const peakSource = selectedClip && isAudible && isTrimmableContent(selectedClip.content) ? audioStore?.pcm(selectedClip.content.source.sourceId) : undefined;
+  const menus = buildMenus({
+    engine,
+    frame,
+    duration,
+    fps: FPS,
+    selectedIds,
+    selectedClip,
+    clipboard,
+    inOut,
+    tool,
+    panel,
+    panels: RAIL.map((r) => ({ id: r.id, label: r.title })),
+    layout,
+    dark,
+    safeZone: safeZonePreset,
+    // Read when a command runs, not when the menus were built: both views change on their own (zoom, snapping).
+    get preview() {
+      return previewApi.current;
+    },
+    get timelineView() {
+      return timelineApi.current;
+    },
+    captionTrack: captionTargetTrack(),
+    canRemoveBackground: !!selectedClip && canRemoveBackground(selectedClip) && !bgRemoval.busy,
+    apply,
+    commitVisuals,
+    setSelection,
+    seek,
+    setClipboard,
+    setInOut,
+    setTool: pickTool,
+    setLayout,
+    setWorkspace: applyWorkspace,
+    resetLayout: () => applyWorkspace(layout.workspace, true),
+    openPanel: (id) => setPanel(id as RailId),
+    togglePanel: (id) => setPanel((p) => (p === id ? null : (id as RailId))),
+    openTab,
+    setSafeZone: setSafeZonePreset,
+    toggleTheme,
+    togglePlay: () => setPlaying((p) => !p),
+    history: () => {
+      player?.update(engine.timeline);
+      bump();
+    },
+    notify: setNotice,
+    file: {
+      // Everything is autosaved per project, so a new project is simply a fresh page.
+      newProject: () => window.location.assign(window.location.pathname),
+      open: () => fileActionsRef.current?.open(),
+      save: () => fileActionsRef.current?.save(),
+      saveAs: () => fileActionsRef.current?.saveAs(),
+      versions: () => fileActionsRef.current?.versions(),
+      importMedia: () => (pickMedia ? void pickMedia() : importInput.current?.click()),
+      importSubtitles: () => subtitleInput.current?.click(),
+      exportSubtitles: (f) => {
+        const t = captionTargetTrack();
+        if (t) exportSubtitles(t, f);
+      },
+      exportVideo: () => setExportOpen(true),
+    },
+    addText,
+    addShape,
+    addTransition: addTransitionAt,
+    applyMotion,
+    normalize: selectedClip && peakSource ? () => apply(engine.normalizeClipAudio(selectedClip.id, clipPeakDb(selectedClip, peakSource, FPS))) : null,
+    removeBackground: (c) => void removeBackground(c),
+    openTranscript: (t) => {
+      setTranscriptTab(t);
+      setPanel("transcript");
+    },
+    setComposition,
+    openSearch: () => setSearchOpen(true),
+    openShortcuts: () => setShortcutsOpen(true),
+  });
+  const withTools: Menu[] = [...menus, { id: "tools", label: "Tools", items: toolCommands(tool, pickTool) }];
+  menusRef.current = showStart ? [] : withTools;
+  const openMenu = (e: React.MouseEvent, ids: string[]) => setMenuAt({ x: e.clientX, y: e.clientY, ids });
+  const trackMenu = (e: React.MouseEvent, trackId: string) => {
+    const ids = timeline.tracks[trackId].clipIds;
+    if (ids.length) setSelection([ids[0]]);
+    openMenu(e, ["to-front", "forward", "backward", "to-back", "-", "clip-track-lock", "clip-track-hide", "-", "close-gaps"]);
+  };
+  const cropping = previewApi.current?.mode === "crop";
+  const toolDef = TOOLS.find((t) => t.id === tool)!;
+  const iconBtn = "studio-icon";
+  const divider = <span className="mx-1 h-4 w-px bg-(--color-border-strong)" aria-hidden="true" />;
 
   return (
     <CloudProvider>
@@ -1832,6 +2051,33 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
       }}
       data-testid="studio"
     >
+      <input
+        ref={importInput}
+        type="file"
+        multiple
+        accept="image/*,video/*,.mov,.heic,.heif,audio/*,.svg"
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          if (files.length) void addMediaFiles(files);
+        }}
+      />
+      <input
+        ref={subtitleInput}
+        type="file"
+        accept=".srt,.vtt"
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void importSubtitleFile(file);
+        }}
+      />
       {dragDepth > 0 && (
         <div className="pointer-events-none absolute inset-3 z-50 flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-primary-400 bg-primary-500/10 backdrop-blur-sm" data-testid="drop-overlay">
           <ImagePlus className="h-8 w-8 text-primary-400" />
@@ -1840,87 +2086,107 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
         </div>
       )}
 
-      {/* ---------------- top bar ---------------- */}
-      <header className="relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-(--color-border) bg-(--color-surface) px-3">
-        <a href="/" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-linear-to-br from-primary-500 to-accent-500 text-white shadow-sm" aria-label="Clipbench home" title="Clipbench home">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      {/* ---------------- menu bar ---------------- */}
+      <header className="relative z-40 flex h-10 shrink-0 items-center gap-1.5 bg-(--color-surface) px-2">
+        <a href="/" className="grid h-7 w-7 shrink-0 place-items-center rounded-[5px] bg-primary-600 text-white" aria-label="Clipbench home" title="Clipbench home">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M4 6.5C4 5.12 5.12 4 6.5 4h9C16.88 4 18 5.12 18 6.5v11c0 1.38-1.12 2.5-2.5 2.5h-9A2.5 2.5 0 0 1 4 17.5v-11Z" fill="currentColor" opacity="0.9" />
             <path d="m20 9 3-1.6v9.2L20 15" fill="currentColor" />
           </svg>
         </a>
-        <span className="h-6 w-px bg-(--color-border)" aria-hidden="true" />
-        {persistence ? <ProjectFileBar p={persistence} registry={registry} compact hideRecovery={showStart} onActions={onFileActions} /> : <span className="text-body-sm font-semibold">Untitled project</span>}
+        <MenuBar menus={menus} />
+        <div className="flex min-w-0 flex-1 justify-center px-2">{persistence ? <ProjectFileBar p={persistence} registry={registry} compact hideRecovery={showStart} onActions={onFileActions} /> : <span className="text-[12px] font-medium">Untitled project</span>}</div>
+        <button type="button" onClick={() => setSearchOpen(true)} className="hidden h-7 items-center gap-2 rounded-[4px] border border-(--color-border) bg-(--studio-well) px-2 text-[12px] text-(--color-text-muted) hover:border-(--color-border-strong) hover:text-(--color-text) md:flex" data-testid="search-button">
+          <Search className="h-3.5 w-3.5" /> Search <span className="text-[11.5px] text-(--color-text-faint)">{keyLabel("mod+k")}</span>
+        </button>
+        <button type="button" disabled={!engine.canUndo} onClick={() => (engine.undo(), player?.update(engine.timeline), bump())} className={iconBtn} aria-label="Undo" title={`Undo (${keyLabel("mod+z")})`}>
+          <Undo2 className="h-4 w-4" />
+        </button>
+        <button type="button" disabled={!engine.canRedo} onClick={() => (engine.redo(), player?.update(engine.timeline), bump())} className={iconBtn} aria-label="Redo" title={`Redo (${keyLabel("mod+shift+z")})`}>
+          <Redo2 className="h-4 w-4" />
+        </button>
+        <span className="hidden md:block">
+          <CloudAccountButton />
+        </span>
+        <button type="button" onClick={toggleTheme} className={`${iconBtn} hidden xl:grid`} aria-label={dark ? "Switch to light theme" : "Switch to dark theme"} title="Light or dark interface">
+          {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
+        <button type="button" onClick={() => setExportOpen(true)} className="ml-1 flex h-7 items-center gap-1.5 rounded-[4px] bg-primary-600 px-3 text-[12px] font-semibold text-white hover:bg-primary-500" data-testid="export-button" title={`Export (${keyLabel("mod+e")})`}>
+          <Download className="h-3.5 w-3.5" /> Export
+        </button>
+      </header>
 
-        <div className="relative mx-auto hidden md:block">
-          <button
-            type="button"
-            onClick={() => setCanvasMenu((o) => !o)}
-            aria-expanded={canvasMenu}
-            className="flex items-center gap-2 rounded-lg border border-(--color-border) px-2.5 py-1.5 text-caption font-medium hover:bg-(--color-bg-subtle)"
-            data-testid="canvas-size-button"
-          >
-            <AspectGlyph width={timeline.composition.width} height={timeline.composition.height} size={16} />
-            {aspectNow ? `${aspectNow.label} · ${aspectNow.id === "4k" ? "4K" : aspectNow.ratio}` : `${timeline.composition.width}×${timeline.composition.height}`}
+      {/* ---------------- tool bar ---------------- */}
+      <div className="relative z-30 mt-px flex h-9 shrink-0 items-center gap-0.5 bg-(--color-surface) px-2" role="toolbar" aria-label="Tools" data-testid="tool-bar">
+        {TOOLS.map((t) => {
+          const Icon = TOOL_ICONS[t.id];
+          return (
+            <button key={t.id} type="button" onClick={() => pickTool(t.id)} aria-pressed={tool === t.id && !cropping} className={iconBtn} aria-label={`${t.label} tool`} title={`${t.label} (${t.key.toUpperCase()}) — ${t.hint}`} data-tool={t.id}>
+              <Icon className="h-4 w-4" />
+            </button>
+          );
+        })}
+        {divider}
+        <button type="button" disabled={!isVisual || locked} onClick={() => previewApi.current?.setMode(cropping ? "transform" : "crop")} aria-pressed={cropping} className={iconBtn} aria-label="Crop" title="Crop the selected layer">
+          <Crop className="h-4 w-4" />
+        </button>
+        <button type="button" onClick={() => setPanel("text")} className={iconBtn} aria-label="Add text" title="Text styles">
+          <Type className="h-4 w-4" />
+        </button>
+        <button type="button" onClick={() => setPanel("elements")} className={iconBtn} aria-label="Add a shape or sticker" title="Shapes and stickers">
+          <Shapes className="h-4 w-4" />
+        </button>
+        <div className="mx-auto hidden items-stretch self-stretch lg:flex" role="tablist" aria-label="Workspace" data-testid="workspaces">
+          {WORKSPACES.map((w) => (
+            <button key={w.id} type="button" role="tab" aria-selected={layout.workspace === w.id} title={w.hint} onClick={() => applyWorkspace(w.id)} className={`relative px-3 text-[12px] ${layout.workspace === w.id ? "text-(--color-text) after:absolute after:inset-x-3 after:bottom-0 after:h-[2px] after:bg-primary-500" : "text-(--color-text-muted) hover:text-(--color-text)"}`}>
+              {w.label}
+            </button>
+          ))}
+        </div>
+        <span className="flex-1 lg:hidden" />
+        <div className="relative">
+          <button type="button" onClick={() => setCanvasMenu((o) => !o)} aria-expanded={canvasMenu} className="flex h-7 items-center gap-2 rounded-[4px] px-2 text-[12px] text-(--color-text-muted) hover:bg-(--studio-hover) hover:text-(--color-text)" title="Canvas size" data-testid="canvas-size-button">
+            <AspectGlyph width={timeline.composition.width} height={timeline.composition.height} size={14} />
+            {aspectNow ? `${aspectNow.label} ${aspectNow.id === "4k" ? "" : aspectNow.ratio}` : `${timeline.composition.width}×${timeline.composition.height}`}
           </button>
           {canvasMenu && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setCanvasMenu(false)} aria-hidden="true" />
-              <div className="absolute top-full left-1/2 z-50 mt-2 w-80 -translate-x-1/2 rounded-2xl border border-(--color-border) bg-(--color-surface-raised) p-4 shadow-lg animate-fade-in">
+              <div className="studio-pop studio-scroll absolute top-full right-0 z-50 mt-1 max-h-[70vh] w-80 max-w-[90vw] overflow-y-auto p-4">
                 <CanvasSettings composition={timeline.composition} onChange={setComposition} brandColors={brand.colors} />
               </div>
             </>
           )}
         </div>
-
-        <div className="ml-auto flex items-center gap-0.5 md:ml-0">
-          <button type="button" disabled={!engine.canUndo} onClick={() => (engine.undo(), player?.update(engine.timeline), bump())} className={iconBtn} aria-label="Undo" title="Undo (⌘Z)">
-            <Undo2 className="h-4 w-4" />
-          </button>
-          <button type="button" disabled={!engine.canRedo} onClick={() => (engine.redo(), player?.update(engine.timeline), bump())} className={iconBtn} aria-label="Redo" title="Redo (⇧⌘Z)">
-            <Redo2 className="h-4 w-4" />
-          </button>
-          <span className="mx-1 h-6 w-px bg-(--color-border)" aria-hidden="true" />
-          <CloudAccountButton />
-          <button type="button" onClick={() => setShortcutsOpen(true)} className={iconBtn} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
-            <HelpCircle className="h-4 w-4" />
-          </button>
-          <button type="button" onClick={toggleTheme} className={iconBtn} aria-label={dark ? "Switch to light theme" : "Switch to dark theme"} title="Toggle theme">
-            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => setExportOpen(true)}
-            className="ml-2 flex items-center gap-1.5 rounded-lg bg-linear-to-r from-primary-500 to-primary-600 px-4 py-2 text-body-sm font-semibold text-white shadow-[0_6px_20px_-6px_color-mix(in_oklch,var(--color-primary-500)_70%,transparent)] transition-transform hover:-translate-y-px hover:from-primary-400 hover:to-primary-500"
-            data-testid="export-button"
-            title="Export (⌘E)"
-          >
-            <Download className="h-4 w-4" /> Export
-          </button>
-        </div>
-      </header>
+        <button type="button" onClick={() => setLayout({ right: !layout.right })} className={iconBtn} aria-label="Properties panel" aria-expanded={layout.right} title="Show or hide the properties panel">
+          <PanelRight className={`h-4 w-4 ${layout.right ? "text-primary-500" : ""}`} />
+        </button>
+      </div>
 
       {/* ---------------- workspace ---------------- */}
-      <div className="flex min-h-0 flex-1">
-        <nav className="studio-scroll flex w-[76px] shrink-0 flex-col gap-1 overflow-y-auto border-r border-(--color-border) bg-(--color-surface) px-2 py-3" aria-label="Editor tools">
+      <div className="relative mt-[3px] flex min-h-0 flex-1">
+        <nav className="studio-scroll flex w-[64px] shrink-0 flex-col gap-0.5 overflow-y-auto bg-(--color-surface) p-1" aria-label="Libraries">
           {RAIL.map((r) => (
-            <RailButton
-              key={r.id}
-              icon={r.icon}
-              label={r.label}
-              active={panel === r.id}
-              onClick={() => setPanel((p) => (p === r.id ? null : r.id))}
-              badge={r.id === "captions" && !!captionProgress}
-            />
+            <RailButton key={r.id} icon={r.icon} label={r.label} active={panel === r.id} onClick={() => setPanel((p) => (p === r.id ? null : r.id))} badge={r.id === "captions" && !!captionProgress} />
           ))}
         </nav>
+        <span className="w-px shrink-0" />
         {drawer}
+        {drawer ? <Splitter axis="x" value={layout.leftW} min={240} max={() => Math.min(560, window.innerWidth * 0.4)} grows={1} initial={DEFAULT_LAYOUT.leftW} label="Resize the library" onChange={(leftW) => setLayout({ leftW })} /> : <span className="w-[2px] shrink-0" />}
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1">
-            {/* canvas + transport */}
-            <main className="relative flex min-w-0 flex-1 flex-col bg-[radial-gradient(circle_at_50%_40%,var(--color-bg-subtle),var(--color-bg)_75%)] p-3">
+        {/* canvas + transport */}
+        <main className="relative flex min-w-0 flex-1 flex-col bg-(--color-surface)">
               <CompositionPreview
-                className="min-h-0 flex-1 shadow-sm"
+                className="min-h-0 flex-1"
+                apiRef={previewApi}
+                tool={tool === "hand" || tool === "zoom" ? tool : null}
+                onModeChange={onPreviewView}
+                onViewChange={onPreviewView}
+                onTogglePlay={() => setPlaying((p) => !p)}
+                onContextMenu={(e, clipId) => {
+                  if (clipId && !selectedIds.includes(clipId)) setSelection([clipId]);
+                  openMenu(e, clipId ? CLIP_MENU : CANVAS_MENU);
+                }}
                 timeline={timeline}
                 frame={frame}
                 playing={playing}
@@ -1950,6 +2216,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
                 contentDrafts={contentDraft ? { [contentDraft.clipId]: contentDraft.patch } : undefined}
                 draftTimeline={(() => {
                   try {
+                    if (gradeDraft) return gradeDraft;
                     if (effectDraft) return updateEffectParams(timeline, effectDraft.clipId, effectDraft.effectId, effectDraft.params, frame);
                     if (maskDraft) return updateMask(timeline, maskDraft.clipId, maskDraft.maskId, maskDraft.patch, frame);
                   } catch {
@@ -1991,57 +2258,121 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
               <ToastStack toasts={toasts} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} />
             </main>
 
-            {/* inspector */}
-            <aside className="studio-scroll hidden w-[320px] shrink-0 overflow-y-auto border-l border-(--color-border) bg-(--color-surface) lg:block" aria-label="Inspector" data-testid="inspector">
-              {/* A single clip's panels carry their own titles; the shell names everything else. */}
-              {!selectedClip || selectedTransition ? (
-                <h2 className="px-4 pt-4 pb-2 text-body font-semibold tracking-tight">{selectedTransition ? "Transition" : selectedIds.length > 1 ? `${selectedIds.length} layers` : "Canvas"}</h2>
-              ) : (
-                <div className="h-3" aria-hidden="true" />
-              )}
-              {inspector}
-            </aside>
-          </div>
-
-          {/* timeline */}
-          <section className="relative shrink-0 border-t border-(--color-border) bg-(--color-surface)" style={{ height: timelineH }} aria-label="Timeline area">
-            <div onPointerDown={resizeTimeline} className="group absolute inset-x-0 -top-1.5 z-10 flex h-3 cursor-row-resize items-center justify-center" role="separator" aria-orientation="horizontal" aria-label="Resize timeline" title="Drag to resize the timeline">
-              <span className="h-1 w-10 rounded-full bg-(--color-border-strong) opacity-0 transition-opacity group-hover:opacity-100" />
-            </div>
-            <div className="studio-scroll h-full overflow-auto [&>section]:rounded-none [&>section]:border-0">
-              <TimelinePanel
-                timeline={timeline}
-                frame={frame}
-                selectedClipIds={selectedIds}
-                onSeek={seek}
-                onSelectionChange={setSelection}
-                onMoveClip={(id, start) => apply(engine.moveClip(id, start))}
-                onTrimClip={(id, edge, f) => apply(engine.trimClip(id, edge, f))}
-                onDelete={(ids) => apply(engine.deleteClips(ids))}
-                onMoveKeyframes={(id, from, to) => apply(engine.moveKeyframesAtFrame(id, from, to))}
-                selectedTransitionId={selectedTransition?.id ?? null}
-                onSelectTransition={selectTransition}
-                onAddTransition={addTransitionAt}
-                onResizeTransition={(id, d) => apply(engine.updateTransition(id, { duration: d }))}
-                onDeleteTransition={(id) => {
-                  apply(engine.removeTransition(id));
-                  setSelectedTransitionId(null);
-                }}
-                onSplit={(id, f) => apply(engine.splitClip(id, f))}
-                audio={audioStore ? { state: (id) => audioStore.status(id).state, peaks: (id) => audioStore.peaks(id) } : undefined}
-                onToggleTrackMute={(id) => apply(engine.setTrackMuted(id, !engine.timeline.tracks[id].muted))}
-                onToggleTrackSolo={(id) => apply(engine.setTrackSolo(id, !engine.timeline.tracks[id].solo))}
-              />
-              {timeline.trackIds.length === 0 && (
-                <button type="button" onClick={() => setPanel("media")} className="mx-auto mt-6 flex items-center gap-2 rounded-xl border border-dashed border-(--color-border-strong) px-4 py-3 text-body-sm text-(--color-text-muted) hover:border-primary-400 hover:text-(--color-text)">
-                  <ImagePlus className="h-4 w-4" /> Add media to start your timeline
-                </button>
+        {/* right dock: properties, then layers / history */}
+        {layout.right && (
+          <>
+            <Splitter axis="x" value={layout.rightW} min={260} max={() => Math.min(560, window.innerWidth * 0.4)} grows={-1} initial={DEFAULT_LAYOUT.rightW} label="Resize the properties" onChange={(rightW) => setLayout({ rightW })} />
+            <div style={{ width: layout.rightW }} className="absolute inset-y-0 right-0 z-20 flex max-w-[calc(100vw-64px)] shrink-0 flex-col shadow-xl lg:static lg:shadow-none">
+              <aside className="flex min-h-0 flex-1 flex-col bg-(--color-surface)" aria-label="Properties" data-testid="inspector">
+                <Tabs tabs={selectedClip && !selectedTransition ? tabs : [{ id: "canvas", label: selectedTransition ? "Transition" : selectedIds.length > 1 ? `${selectedIds.length} layers` : "Canvas" }]} active={selectedClip && !selectedTransition ? tab : "canvas"} onChange={setInspectorTab} />
+                <div className="studio-scroll min-h-0 flex-1 overflow-y-auto">{inspector}</div>
+              </aside>
+              {layout.lower && (
+                <>
+                  <Splitter axis="y" value={layout.lowerH} min={120} max={() => window.innerHeight * 0.5} grows={-1} initial={DEFAULT_LAYOUT.lowerH} label="Resize the layers" onChange={(lowerH) => setLayout({ lowerH })} />
+                  <section style={{ height: layout.lowerH }} className="flex max-h-[60%] shrink-0 flex-col bg-(--color-surface)" aria-label="Layers and history">
+                    <Tabs
+                      tabs={[
+                        { id: "layers", label: "Layers" },
+                        { id: "history", label: "History" },
+                      ]}
+                      active={layout.lowerTab}
+                      onChange={(id) => setLayout({ lowerTab: id as DockTab })}
+                    />
+                    <div className="min-h-0 flex-1">
+                      {layout.lowerTab === "layers" ? (
+                        <LayersPanel engine={engine} frame={frame} selectedIds={selectedIds} onSelect={setSelection} apply={apply} onMenu={trackMenu} />
+                      ) : (
+                        <HistoryPanel
+                          entries={engine.historyEntries()}
+                          onGo={(i) => {
+                            engine.goToHistory(i);
+                            player?.update(engine.timeline);
+                            bump();
+                          }}
+                        />
+                      )}
+                    </div>
+                  </section>
+                </>
               )}
             </div>
-          </section>
-        </div>
-
+          </>
+        )}
       </div>
+
+      {/* ---------------- timeline ---------------- */}
+      <Splitter axis="y" value={layout.timelineH} min={140} max={() => window.innerHeight * 0.65} grows={-1} initial={DEFAULT_LAYOUT.timelineH} label="Resize the timeline" onChange={(timelineH) => setLayout({ timelineH })} />
+      <section className="flex shrink-0 gap-[3px]" style={{ height: layout.timelineH }} aria-label="Timeline area">
+        <div className="relative min-w-0 flex-1">
+          <TimelinePanel
+            timeline={timeline}
+            frame={frame}
+            selectedClipIds={selectedIds}
+            onSeek={seek}
+            onSelectionChange={setSelection}
+            onMoveClip={(id, start) => apply(engine.moveClip(id, start))}
+            onMoveToTrack={(id, start, trackId) => apply(engine.moveClip(id, start, trackId))}
+            onMoveClips={(ids, d) => apply(engine.transact((tl) => moveClipsBy(tl, ids, d)))}
+            onSlip={(id, d) => apply(engine.transact((tl) => slipClip(tl, id, d)))}
+            onTrimClip={(id, edge, f) => apply(engine.trimClip(id, edge, f))}
+            onDelete={(ids) => apply(engine.deleteClips(ids))}
+            onRippleDelete={(ids) => apply(engine.transact((tl) => rippleDeleteClips(tl, ids)))}
+            onCloseGaps={() => {
+              const main = mainTrackId(engine.timeline);
+              if (main) apply(engine.transact((tl) => closeGaps(tl, main)));
+            }}
+            onMoveKeyframes={(id, from, to) => apply(engine.moveKeyframesAtFrame(id, from, to))}
+            selectedTransitionId={selectedTransition?.id ?? null}
+            onSelectTransition={selectTransition}
+            onAddTransition={addTransitionAt}
+            onResizeTransition={(id, d) => apply(engine.updateTransition(id, { duration: d }))}
+            onDeleteTransition={(id) => {
+              apply(engine.removeTransition(id));
+              setSelectedTransitionId(null);
+            }}
+            onSplit={(id, f) => apply(engine.splitClip(id, f))}
+            audio={audioStore ? { state: (id) => audioStore.status(id).state, peaks: (id) => audioStore.peaks(id) } : undefined}
+            onToggleTrackMute={(id) => apply(engine.setTrackMuted(id, !engine.timeline.tracks[id].muted))}
+            onToggleTrackSolo={(id) => apply(engine.setTrackSolo(id, !engine.timeline.tracks[id].solo))}
+            onToggleTrackVisible={(id) => apply(engine.setTrackVisible(id, !engine.timeline.tracks[id].visible))}
+            onToggleTrackLock={(id) => apply(engine.setTrackLocked(id, !engine.timeline.tracks[id].locked))}
+            tool={tool}
+            playing={playing}
+            films={films}
+            inOut={inOut}
+            onClipMenu={(e, id) => {
+              if (!selectedIds.includes(id)) setSelection([id]);
+              openMenu(e, CLIP_MENU);
+            }}
+            onTrackMenu={trackMenu}
+            apiRef={timelineApi}
+            onViewChange={onPreviewView}
+          />
+          {timeline.trackIds.length === 0 && (
+            <button type="button" onClick={() => (pickMedia ? void pickMedia() : importInput.current?.click())} className="absolute top-1/2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-[5px] border border-dashed border-(--color-border-strong) px-4 py-2.5 text-[13px] text-(--color-text-muted) hover:border-primary-400 hover:text-(--color-text)">
+              <ImagePlus className="h-4 w-4" /> Drop media here, or click to choose files
+            </button>
+          )}
+        </div>
+        {layout.meters && (
+          <div className="hidden shrink-0 bg-(--color-surface) sm:block">
+            <AudioMeters player={player} playing={playing} />
+          </div>
+        )}
+      </section>
+
+      {/* ---------------- status bar ---------------- */}
+      <footer className="mt-px flex h-6 shrink-0 items-center gap-4 bg-(--color-surface) px-3 text-[11px] whitespace-nowrap text-(--color-text-muted)" data-testid="status-bar">
+        <span className="min-w-0 flex-1 truncate">
+          {cropping ? "Crop: drag the edges of the layer, then press Escape." : `${toolDef.label}: ${toolDef.hint}`}
+        </span>
+        {(inOut.in !== null || inOut.out !== null) && <span className="hidden text-accent-600 sm:inline dark:text-accent-300">Marked {formatTimecode((inOut.out ?? duration) - (inOut.in ?? 0), FPS)}</span>}
+        <span className="hidden sm:inline">{selectedIds.length === 0 ? "Nothing selected" : selectedClip ? `${clipName(selectedClip)}, ${((clipTimelineEnd(selectedClip) - selectedClip.timelineStart) / FPS).toFixed(1)} s` : `${selectedIds.length} clips selected`}</span>
+        <span className="hidden font-mono md:inline">
+          {timeline.composition.width}×{timeline.composition.height} · {FPS} fps
+        </span>
+      </footer>
 
       {/* ---------------- overlays ---------------- */}
       {showStart && (
@@ -2076,7 +2407,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
           <Monitor className="h-10 w-10 text-primary-400" />
           <h2 className="text-h3 font-semibold">Clipbench Studio is built for bigger screens</h2>
           <p className="max-w-sm text-body-sm text-(--color-text-muted)">Open it on a laptop or desktop for the full timeline editor. On this device, our single-purpose tools work great.</p>
-          <a href="/tools" className="rounded-lg bg-primary-500 px-4 py-2 text-body-sm font-semibold text-white">
+          <a href="/tools" className="rounded-lg bg-primary-600 px-4 py-2 text-body-sm font-semibold text-white">
             Browse quick tools
           </a>
           <button type="button" onClick={() => setSmallScreenOk(true)} className="text-caption text-(--color-text-muted) underline">
@@ -2086,9 +2417,22 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
       )}
 
       <Modal open={exportOpen} title="Export" onClose={() => setExportOpen(false)} wide keepMounted testId="export-dialog">
-        <div className="flex flex-col gap-5">
-          {renderDeps && (
-            <div className="[&>div]:rounded-none [&>div]:border-0 [&>div]:bg-transparent [&>div]:p-0">
+        <div className="-mx-5 -mt-5 mb-4 px-3">
+          <Tabs
+            tabs={[
+              { id: "video", label: "Video" },
+              { id: "gif", label: "GIF" },
+              { id: "audio", label: "Audio" },
+              { id: "frame", label: "Still picture" },
+            ]}
+            active={exportTab}
+            onChange={setExportTab}
+          />
+        </div>
+        {/* Hidden rather than removed: an export keeps running while another tab is open. */}
+        <div className="[&>*>div]:rounded-none [&>*>div]:border-0 [&>*>div]:bg-transparent [&>*>div]:p-0">
+          <div hidden={exportTab !== "video"}>
+            {renderDeps && (
               <VideoExportPanel
                 key={exportPanelKey}
                 timeline={timeline}
@@ -2099,12 +2443,13 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
                   persistence?.manager.markEdited();
                 }}
               />
-            </div>
-          )}
-          <div className="flex flex-col gap-2 border-t border-(--color-border) pt-4">
-            <h3 className="text-caption font-semibold tracking-wide text-(--color-text-muted) uppercase">More exports</h3>
+            )}
+          </div>
+          <div hidden={exportTab !== "gif"}>
             <GifExportBox durationSec={duration / FPS} compWidth={timeline.composition.width} busy={gifBusy} result={gifResult} onExport={(o) => void runGif(o)} onCancel={() => toolAbortRef.current?.abort()} />
-            {audioStore && <AudioExportBox store={audioStore} timeline={timeline} />}
+          </div>
+          <div hidden={exportTab !== "audio"}>{audioStore && <AudioExportBox store={audioStore} timeline={timeline} />}</div>
+          <div hidden={exportTab !== "frame"}>
             <FinalRenderBox renderer={finalRenderer} timeline={timeline} frame={frame} />
           </div>
         </div>
@@ -2121,46 +2466,86 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
         </Modal>
       )}
 
-      <Modal open={shortcutsOpen} title="Keyboard shortcuts" onClose={() => setShortcutsOpen(false)}>
-        <ul className="flex flex-col divide-y divide-(--color-border)">
-          {SHORTCUTS.map(([k, what]) => (
-            <li key={k} className="flex items-center justify-between gap-4 py-2 text-body-sm">
-              <span className="text-(--color-text-muted)">{what}</span>
-              <Kbd>{k}</Kbd>
-            </li>
-          ))}
-        </ul>
+      {menuAt && <ContextMenu at={menuAt} items={pickCommands(menus, menuAt.ids)} onClose={() => setMenuAt(null)} />}
+      {searchOpen && <CommandSearch menus={withTools} onClose={() => setSearchOpen(false)} />}
+
+      <Modal open={shortcutsOpen} title="Keyboard shortcuts" wide onClose={() => setShortcutsOpen(false)}>
+        <div className="columns-1 gap-8 sm:columns-2">
+          {[withTools[withTools.length - 1], ...menus].map((m) => {
+            const keyed = flattenMenus([m]).filter((x) => x.command.keys);
+            if (keyed.length === 0) return null;
+            return (
+              <section key={m.id} className="mb-5 break-inside-avoid">
+                <h3 className="studio-heading">{m.label}</h3>
+                <ul className="flex flex-col gap-1.5 text-[12px]">
+                  {keyed.map(({ command: c }) => (
+                    <li key={c.id} className="flex items-center justify-between gap-4">
+                      <span className="text-(--color-text-muted)">{c.label}</span>
+                      <Kbd>{keyLabel(c.keys!)}</Kbd>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+          <section className="break-inside-avoid text-[12px] text-(--color-text-muted)">
+            <h3 className="studio-heading text-(--color-text)">On the canvas and timeline</h3>
+            <ul className="flex flex-col gap-1.5">
+              <li>← and → step one frame, with Shift one second. With a layer selected on the canvas they move the layer.</li>
+              <li>Scroll with {keyLabel("mod")} or Alt held to zoom the timeline.</li>
+              <li>Hold Space and drag to move the canvas.</li>
+              <li>Hold {keyLabel("mod")} while dragging a layer to turn snapping off.</li>
+            </ul>
+          </section>
+        </div>
       </Modal>
     </div>
     </CloudProvider>
   );
 }
 
-function Transport({ frame, duration, playing, onPlay, onSeek }: { frame: number; duration: number; playing: boolean; onPlay: () => void; onSeek: (f: number) => void }) {
-  const btn = "rounded-lg p-1.5 text-(--color-text-muted) transition-colors hover:bg-(--color-bg-subtle) hover:text-(--color-text)";
+/** Two swatches changing over the way the transition does (it moves on hover). */
+function TransitionSample({ type }: { type: string }) {
+  const b: Record<string, string> = {
+    fade: "opacity-60 group-hover:opacity-100",
+    dissolve: "opacity-60 [mask-image:repeating-conic-gradient(#000_0_25%,#0004_0_50%)] [mask-size:6px_6px] group-hover:opacity-100",
+    "cross-dissolve": "opacity-50 group-hover:opacity-100",
+    slide: "translate-x-1/2 group-hover:translate-x-0",
+    push: "translate-x-1/2 group-hover:translate-x-0",
+    wipe: "[clip-path:inset(0_0_0_50%)] group-hover:[clip-path:inset(0)]",
+    zoom: "scale-50 group-hover:scale-100",
+  };
   return (
-    <div className="mt-3 flex items-center gap-3 px-1" data-testid="transport">
-      <span className="w-52 font-mono text-caption whitespace-nowrap tabular-nums text-(--color-text)" data-testid="timecode">
-        {formatTimecode(frame, FPS)} <span className="text-(--color-text-faint)">/ {formatTimecode(duration, FPS)}</span>
+    <span className="relative block h-12 overflow-hidden bg-[linear-gradient(135deg,#1e3a5f,#3f7cac)]" aria-hidden="true">
+      <span className={`absolute inset-0 bg-[linear-gradient(135deg,#c2703d,#f3c98b)] transition-all duration-500 ${b[type] ?? "opacity-50"}`} />
+    </span>
+  );
+}
+
+function Transport({ frame, duration, playing, onPlay, onSeek }: { frame: number; duration: number; playing: boolean; onPlay: () => void; onSeek: (f: number) => void }) {
+  return (
+    <div className="grid h-10 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-(--color-border) bg-(--color-surface) px-3" data-testid="transport">
+      <span className="truncate font-mono text-[12px] tabular-nums" data-testid="timecode">
+        {formatTimecode(frame, FPS)} <span className="hidden text-(--color-text-faint) sm:inline">/ {formatTimecode(duration, FPS)}</span>
       </span>
-      <div className="mx-auto flex items-center gap-1">
-        <button type="button" onClick={() => onSeek(0)} className={btn} aria-label="Go to start" title="Go to start">
+      <div className="flex items-center gap-0.5">
+        <button type="button" onClick={() => onSeek(0)} className="studio-icon" aria-label="Go to start" title="Go to start (Home)">
           <SkipBack className="h-4 w-4" />
         </button>
-        <button type="button" onClick={() => onSeek(Math.max(0, frame - 1))} className={`${btn} font-mono text-[11px]`} aria-label="Previous frame" title="Previous frame (←)">
-          −1f
+        <button type="button" onClick={() => onSeek(Math.max(0, frame - 1))} className="studio-icon" aria-label="Previous frame" title="Previous frame (←)">
+          <StepBack className="h-4 w-4" />
         </button>
-        <button type="button" onClick={onPlay} className="mx-1 grid h-10 w-10 place-items-center rounded-full bg-(--color-text) text-(--color-bg) shadow-md transition-transform hover:scale-105" aria-label={playing ? "Pause" : "Play"} title="Play/pause (Space)">
-          {playing ? <Pause className="h-4 w-4" fill="currentColor" /> : <Play className="ml-0.5 h-4 w-4" fill="currentColor" />}
+        <button type="button" onClick={onPlay} className="mx-1 grid h-8 w-8 place-items-center rounded-full bg-(--color-text) text-(--color-surface) hover:opacity-90" aria-label={playing ? "Pause" : "Play"} title="Play or pause (Space)">
+          {playing ? <Pause className="h-3.5 w-3.5" fill="currentColor" /> : <Play className="ml-0.5 h-3.5 w-3.5" fill="currentColor" />}
         </button>
-        <button type="button" onClick={() => onSeek(Math.min(duration - 1, frame + 1))} className={`${btn} font-mono text-[11px]`} aria-label="Next frame" title="Next frame (→)">
-          +1f
+        <button type="button" onClick={() => onSeek(Math.min(duration - 1, frame + 1))} className="studio-icon" aria-label="Next frame" title="Next frame (→)">
+          <StepForward className="h-4 w-4" />
         </button>
-        <button type="button" onClick={() => onSeek(duration - 1)} className={btn} aria-label="Go to end" title="Go to end">
+        <button type="button" onClick={() => onSeek(duration - 1)} className="studio-icon" aria-label="Go to end" title="Go to end (End)">
           <SkipForward className="h-4 w-4" />
         </button>
       </div>
-      <input type="range" min={0} max={duration - 1} step={1} value={frame} onChange={(e) => onSeek(Number(e.target.value))} className="w-52 accent-primary-500" aria-label="Playhead" />
+      <input type="range" min={0} max={duration - 1} step={1} value={frame} onChange={(e) => onSeek(Number(e.target.value))} className="studio-range w-full max-w-52 justify-self-end" aria-label="Playhead" />
     </div>
   );
 }

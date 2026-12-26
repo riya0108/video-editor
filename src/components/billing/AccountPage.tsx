@@ -121,7 +121,7 @@ function Profile({ account, setStatus }: { account: Account; setStatus: SetStatu
   return (
     <>
       <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-(--color-border) bg-(--color-surface) p-5">
-        <span className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-primary-500 text-h3 font-bold text-white" aria-hidden="true">
+        <span className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-primary-600 text-h3 font-bold text-white" aria-hidden="true">
           {initialOf(profile)}
         </span>
         <div className="min-w-0 flex-1">
@@ -280,7 +280,7 @@ function Settings({ email, renews, setStatus }: { email: string | null; renews: 
       <Card title="Appearance">
         <div role="group" aria-label="Theme" className="inline-flex rounded-full border border-(--color-border) p-1">
           {(["system", "light", "dark"] as const).map((t) => (
-            <button key={t} type="button" aria-pressed={theme === t} onClick={() => applyTheme(t)} className={`rounded-full px-4 py-1.5 font-semibold capitalize ${theme === t ? "bg-primary-500 text-white" : "text-(--color-text-muted)"}`}>
+            <button key={t} type="button" aria-pressed={theme === t} onClick={() => applyTheme(t)} className={`rounded-full px-4 py-1.5 font-semibold capitalize ${theme === t ? "bg-primary-600 text-white" : "text-(--color-text-muted)"}`}>
               {t}
             </button>
           ))}

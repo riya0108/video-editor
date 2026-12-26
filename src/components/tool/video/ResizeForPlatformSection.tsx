@@ -47,7 +47,7 @@ export default function ResizeForPlatformSection({
                     onClick={() => onChange((s) => ({ ...s, presetId: p.id }))}
                     className={`rounded-full border px-3 py-1 text-caption font-medium transition-colors ${
                       value.presetId === p.id
-                        ? "border-primary-500 bg-primary-500 text-white"
+                        ? "border-primary-500 bg-primary-600 text-white"
                         : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong)"
                     }`}
                   >
@@ -64,7 +64,7 @@ export default function ResizeForPlatformSection({
               onClick={() => onChange((s) => ({ ...s, presetId: "custom" }))}
               className={`rounded-full border px-3 py-1 text-caption font-medium transition-colors ${
                 value.presetId === "custom"
-                  ? "border-primary-500 bg-primary-500 text-white"
+                  ? "border-primary-500 bg-primary-600 text-white"
                   : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong)"
               }`}
             >
@@ -103,7 +103,7 @@ export default function ResizeForPlatformSection({
                   type="button"
                   onClick={() => onChange((s) => ({ ...s, fillMode: m.id }))}
                   className={`flex-1 rounded px-2 py-1.5 text-caption font-medium transition-colors ${
-                    value.fillMode === m.id ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
+                    value.fillMode === m.id ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                   }`}
                 >
                   {m.label}

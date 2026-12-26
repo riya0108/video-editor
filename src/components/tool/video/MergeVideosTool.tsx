@@ -19,6 +19,7 @@ import {
   DEFAULT_RESIZE_SETTINGS,
   type ResizeCanvasSettings,
 } from "../../../lib/ffmpeg/resize-canvas-filter";
+import { AAC_ARGS, H264_ARGS } from "../../../lib/ffmpeg/encode-args";
 
 interface Clip {
   id: string;
@@ -207,7 +208,7 @@ export default function MergeVideosTool() {
         );
       }
       chains.push(
-        `[${audioInputIndex[i]}:a]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`,
+        `[${audioInputIndex[i]}:a]aformat=sample_rates=48000:channel_layouts=stereo[a${i}]`,
       );
       labels.push(`[v${i}][a${i}]`);
     });
@@ -231,16 +232,8 @@ export default function MergeVideosTool() {
       "1",
       "-filter_complex_threads",
       "1",
-      "-c:v",
-      "libx264",
-      "-threads",
-      "1",
-      "-preset",
-      "ultrafast",
-      "-crf",
-      "23",
-      "-c:a",
-      "aac",
+      ...H264_ARGS,
+      ...AAC_ARGS,
       "output.mp4",
     ];
 
@@ -439,7 +432,7 @@ export default function MergeVideosTool() {
             clips.some((c) => c.loading)
           }
           onClick={handleExport}
-          className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Combine size={16} />
           {exportState.isProcessing

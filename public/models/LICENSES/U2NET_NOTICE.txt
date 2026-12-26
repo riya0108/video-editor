@@ -13,3 +13,7 @@ SHA-256: 309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8
 Size: 4,574,861 bytes
 
 See /MODEL_LICENSES.md at the repo root for the full license audit.
+
+
+Modification (2026-12-26): shipped as u2netp-gpu.onnx. ceil_mode was set to 0 on the MaxPool layers so the model runs on
+WebGPU. The weights are unchanged.

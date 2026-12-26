@@ -13,7 +13,7 @@ import { GIF_LIMITS } from "../../../../lib/export/gif";
 
 const label = "mb-2 px-1 text-caption font-semibold tracking-wide text-(--color-text-muted) uppercase";
 const btn = "flex items-center justify-center gap-1.5 rounded-lg border border-(--color-border) px-2.5 py-1.5 text-caption font-medium hover:border-primary-400 hover:bg-(--color-bg-subtle) disabled:pointer-events-none disabled:opacity-45";
-const primary = "flex items-center justify-center gap-1.5 rounded-lg bg-primary-500 px-3 py-2 text-caption font-semibold text-white hover:bg-primary-600 disabled:pointer-events-none disabled:opacity-45";
+const primary = "flex items-center justify-center gap-1.5 rounded-lg bg-primary-600 px-3 py-2 text-caption font-semibold text-white hover:bg-primary-700 disabled:pointer-events-none disabled:opacity-45";
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 export interface Busy {
@@ -407,7 +407,9 @@ export function GifExportBox({ durationSec, compWidth, busy, result, onExport, o
   const [fps, setFps] = useState(12);
   const [width, setWidth] = useState(Math.min(480, compWidth));
   const [start, setStart] = useState(0);
-  const [end, setEnd] = useState(Math.min(durationSec, 6));
+  // Until it is changed here, the end follows the project (whose length is still nothing when this first appears).
+  const [chosenEnd, setEnd] = useState<number | null>(null);
+  const end = chosenEnd ?? Math.round(Math.min(durationSec, 6) * 100) / 100;
   const span = Math.max(0, end - start);
   const sel = "rounded-md border border-(--color-border) bg-(--color-surface) px-1.5 py-1 text-caption";
   return (
@@ -440,7 +442,7 @@ export function GifExportBox({ durationSec, compWidth, busy, result, onExport, o
         <BusyBar busy={busy} onCancel={onCancel} />
       ) : (
         <div className="flex items-center gap-3">
-          <button type="button" className="flex items-center gap-1.5 rounded-md bg-(--color-text) px-3 py-1.5 font-medium text-(--color-bg) disabled:opacity-50" disabled={span <= 0} onClick={() => onExport({ fps, width, startSec: start, endSec: end, loop: true })} data-testid="export-gif">
+          <button type="button" className="flex items-center gap-1.5 rounded-md bg-primary-600 px-4 py-2 font-semibold text-white hover:bg-primary-500 disabled:opacity-50" disabled={span <= 0} onClick={() => onExport({ fps, width, startSec: start, endSec: end, loop: true })} data-testid="export-gif">
             <Download className="h-3.5 w-3.5" /> Export GIF
           </button>
           {result && (

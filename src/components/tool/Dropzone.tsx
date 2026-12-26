@@ -45,13 +45,13 @@ export default function Dropzone({
         setIsDragging(false);
         handleFiles(e.dataTransfer.files);
       }}
-      className={`flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-16 text-center transition-colors ${
+      className={`flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-14 text-center transition-colors ${
         isDragging
           ? "border-primary-500 bg-primary-50 dark:bg-primary-950/30"
           : "border-(--color-border-strong) bg-(--color-bg-subtle) hover:border-primary-400"
       }`}
     >
-      <span className="grid h-12 w-12 place-items-center rounded-full bg-primary-100 text-primary-600 dark:bg-primary-900 dark:text-primary-300">
+      <span className="grid h-12 w-12 place-items-center rounded-lg bg-primary-600 text-white">
         <UploadCloud size={22} />
       </span>
       <div>

@@ -17,6 +17,15 @@ services:
       NODE_ENV: production
       PORT: "8080"
       TRUST_PROXY: cloudflare
+    # Least privilege: even a hole in ffmpeg or yt-dlp gets no root powers, can't change the site, and can't take the
+    # whole server's memory. /tmp is where link transcription puts its short-lived downloads.
+    read_only: true
+    volumes: [tmp:/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 750m
+    memswap_limit: 2500m
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-m", "5", "http://localhost:8080/api/health"]
       interval: 30s
@@ -30,9 +39,15 @@ services:
     image: cloudflare/cloudflared:2026.12.1
     restart: unless-stopped
     command: tunnel --no-autoupdate run
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     env_file:
       - path: tunnel.env
         format: raw
     depends_on:
       app: { condition: service_healthy }
     logging: *logs
+
+volumes:
+  tmp:

@@ -371,7 +371,7 @@ export default function RefineMattePanel({
               const rgba = refinement.getWorkingRgba();
               if (alpha && rgba) onApply(alpha, rgba);
             }}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-500 px-4 py-2.5 text-body-sm font-semibold text-white hover:bg-primary-600"
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2.5 text-body-sm font-semibold text-white hover:bg-primary-700"
           >
             <Check size={16} />
             Apply

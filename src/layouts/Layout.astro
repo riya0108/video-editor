@@ -8,7 +8,7 @@ interface Props {
   description?: string;
   /** Skips the footer and lets `main` fill the remaining viewport height — for app-like full-screen tools (the Video Editor) that manage their own internal scrolling instead of a normal scrolling page. */
   fullScreen?: boolean;
-  /** A standalone app page (Clipbench Studio): no site header, footer or backdrop — the page is one viewport-sized app. */
+  /** A standalone app page (Clipbench Studio): no site header or footer — the page is one viewport-sized app. */
   app?: boolean;
   /** Keep the page out of search engines (admin pages). */
   noindex?: boolean;
@@ -24,7 +24,7 @@ const {
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" data-app={app ? "" : undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -38,16 +38,17 @@ const {
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content={new URL("/images/studio-1200.webp", Astro.site ?? "https://clipbench.bullorbear.in").href} />
     <meta name="twitter:card" content="summary_large_image" />
 
     <script is:inline>
       // Runs before paint to avoid a flash of the wrong theme.
       (function () {
         try {
-          var stored = localStorage.getItem("theme");
-          var isDark =
-            stored === "dark" ||
-            (!stored && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          // The editor has its own setting and starts dark, whatever the site or the system uses.
+          var app = document.documentElement.hasAttribute("data-app");
+          var stored = localStorage.getItem(app ? "studio-theme" : "theme");
+          var isDark = stored === "dark" || (!stored && (app || window.matchMedia("(prefers-color-scheme: dark)").matches));
           document.documentElement.classList.toggle("dark", isDark);
           document.documentElement.classList.toggle("light", !isDark);
           // Signed in? (Same key as lib/cloud/session-hint.ts.) Lets the header's account button paint in its final state.
@@ -58,12 +59,11 @@ const {
   </head>
   {
     app ? (
-      <body class="h-dvh overflow-hidden bg-(--color-bg) text-(--color-text)">
+      <body class="studio h-dvh overflow-hidden bg-(--color-bg) text-(--color-text)">
         <slot />
       </body>
     ) : (
       <body class={`flex min-h-dvh flex-col bg-(--color-bg) text-(--color-text) ${fullScreen ? "md:h-dvh md:overflow-hidden" : ""}`}>
-        <div class="site-backdrop" aria-hidden="true" />
         <Header />
         <main class={`relative ${fullScreen ? "min-h-0 flex-1 md:overflow-hidden" : "flex-1"}`}>
           <slot />

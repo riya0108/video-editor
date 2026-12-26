@@ -1,9 +1,6 @@
+import { detectSilences } from "../ai/features/silence";
+import { isFillerWord } from "../transcript/transcript";
 import type { CaptionWord } from "./types";
-
-// A deliberately conservative default list — words like "like" or "so" are
-// filler *sometimes* but are real words too often to auto-remove safely.
-// These almost never carry meaning on their own.
-export const DEFAULT_FILLER_WORDS = ["um", "umm", "uhm", "uh", "uhh", "erm", "er", "hmm", "mm"];
 
 export type RemovableKind = "filler" | "silence";
 
@@ -17,17 +14,12 @@ export interface RemovableSegment {
   included: boolean;
 }
 
-function normalizeWord(text: string): string {
-  return text.trim().toLowerCase().replace(/^[^a-z']+|[^a-z']+$/gi, "");
-}
-
 let nextSegmentId = 1;
 
-export function detectFillerWords(words: CaptionWord[], fillerWords: string[]): RemovableSegment[] {
-  const fillerSet = new Set(fillerWords.map((w) => w.toLowerCase()));
+export function detectFillerWords(words: CaptionWord[]): RemovableSegment[] {
   const segments: RemovableSegment[] = [];
   for (const word of words) {
-    if (fillerSet.has(normalizeWord(word.text))) {
+    if (isFillerWord(word.text)) {
       segments.push({
         id: `seg-${nextSegmentId++}`,
         kind: "filler",
@@ -41,53 +33,16 @@ export function detectFillerWords(words: CaptionWord[], fillerWords: string[]): 
   return segments;
 }
 
-/**
- * Finds gaps with no speech — between words, and at the very start/end of
- * the video — that are at least `minGapSeconds` long.
- */
-export function detectSilences(
-  words: CaptionWord[],
-  videoDuration: number,
-  minGapSeconds: number,
-): RemovableSegment[] {
-  if (words.length === 0) return [];
-  const sorted = [...words].sort((a, b) => a.start - b.start);
-  const segments: RemovableSegment[] = [];
-
-  const leadGap = sorted[0].start;
-  if (leadGap >= minGapSeconds) {
-    segments.push({ id: `seg-${nextSegmentId++}`, kind: "silence", start: 0, end: leadGap, label: "Silence", included: true });
-  }
-
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const gapStart = sorted[i].end;
-    const gapEnd = sorted[i + 1].start;
-    if (gapEnd - gapStart >= minGapSeconds) {
-      segments.push({
-        id: `seg-${nextSegmentId++}`,
-        kind: "silence",
-        start: gapStart,
-        end: gapEnd,
-        label: "Silence",
-        included: true,
-      });
-    }
-  }
-
-  const lastEnd = sorted[sorted.length - 1].end;
-  const trailGap = videoDuration - lastEnd;
-  if (trailGap >= minGapSeconds) {
-    segments.push({
-      id: `seg-${nextSegmentId++}`,
-      kind: "silence",
-      start: lastEnd,
-      end: videoDuration,
-      label: "Silence",
-      included: true,
-    });
-  }
-
-  return segments;
+/** Pauses of at least `minGapSeconds`, measured from the sound itself (16 kHz mono): the transcript's timing is too coarse to show them. */
+export function silenceSegments(audio: Float32Array, minGapSeconds: number): RemovableSegment[] {
+  return detectSilences(audio, 16000, { minDuration: minGapSeconds }).ranges.map(({ start, end }) => ({
+    id: `seg-${nextSegmentId++}`,
+    kind: "silence",
+    start,
+    end,
+    label: "Silence",
+    included: true,
+  }));
 }
 
 /**

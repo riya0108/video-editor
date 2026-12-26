@@ -92,7 +92,7 @@ export default function ResultPanel({
         <a
           href={url}
           download={filename}
-          className="inline-flex items-center gap-2 rounded-full bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-600"
+          className="inline-flex items-center gap-2 rounded-full bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-700"
         >
           <Download size={16} />
           Download

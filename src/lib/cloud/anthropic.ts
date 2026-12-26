@@ -30,6 +30,13 @@ export function usageCostUsd(u: Pick<Anthropic.Usage, "input_tokens" | "output_t
   return input * TEXT_MODEL_PRICE.input * rate + u.output_tokens * TEXT_MODEL_PRICE.output * rate;
 }
 
+export const UNAVAILABLE = "This AI tool is temporarily unavailable. No credits were used — please try again later.";
+
+/** Our account with the provider is the problem (out of credit, bad key), not what the user sent. */
+export function isAccountProblem(status: number | undefined, message: string): boolean {
+  return status === 401 || status === 402 || status === 403 || (status === 400 && /credit balance/i.test(message));
+}
+
 type ObjectSchema = Parameters<typeof jsonSchemaOutputFormat>[0];
 
 export async function generateJson<T>(o: { system: string; user: string; schema: ObjectSchema; maxTokens: number; effort?: "low" | "medium" }): Promise<{ data: T; costUsd: number }> {
@@ -48,6 +55,7 @@ export async function generateJson<T>(o: { system: string; user: string; schema:
     }
     if (e instanceof Anthropic.APIError) {
       console.error(`[cloud] Anthropic API error ${e.status}:`, e.message);
+      if (isAccountProblem(e.status, e.message)) throw new RunnerError(UNAVAILABLE);
       throw new RunnerError("The AI service rejected this request.");
     }
     throw e;

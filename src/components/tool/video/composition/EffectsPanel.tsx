@@ -28,6 +28,20 @@ export interface EffectsPanelProps {
 
 const CATEGORY_LABEL = { color: "Color", detail: "Detail", stylize: "Stylize" } as const;
 
+/** A CSS stand-in for each effect, for its tile only. */
+const SAMPLE: Record<string, React.CSSProperties> = {
+  brightness: { filter: "brightness(1.45)" },
+  contrast: { filter: "contrast(1.8)" },
+  saturation: { filter: "saturate(2.4)" },
+  exposure: { filter: "brightness(1.8) contrast(.85)" },
+  temperature: { filter: "sepia(.5) saturate(1.9) hue-rotate(-18deg)" },
+  tint: { filter: "hue-rotate(-45deg)" },
+  blur: { filter: "blur(3px)" },
+  sharpen: { filter: "contrast(1.35) saturate(1.1)" },
+  glow: { filter: "brightness(1.3) blur(.8px) saturate(1.4)" },
+  opacity: { opacity: 0.4 },
+};
+
 export default function EffectsPanel({ clip, frame, composition, locked, onAdd, onRemove, onMove, onToggle, onDraft, onCommit, keyframes }: EffectsPanelProps) {
   const effects = clip.effects ?? [];
   const local = frame - clip.timelineStart;
@@ -36,30 +50,32 @@ export default function EffectsPanel({ clip, frame, composition, locked, onAdd, 
     <section className="rounded-xl border border-(--color-border) bg-(--color-surface) text-caption" data-testid="effects-panel">
       <h2 className="flex items-center justify-between gap-2 border-b border-(--color-border) px-3 py-2 text-body-sm font-semibold">
         Effects
-        <select
-          aria-label="Add effect"
-          value=""
-          disabled={locked}
-          onChange={(e) => {
-            if (e.target.value) onAdd(e.target.value);
-            e.target.value = "";
-          }}
-          className="rounded-md border border-(--color-border) bg-(--color-surface) px-2 py-1 text-caption font-medium"
-        >
-          <option value="">＋ Add effect…</option>
-          {(["color", "detail", "stylize"] as const).map((cat) => (
-            <optgroup key={cat} label={CATEGORY_LABEL[cat]}>
-              {EFFECT_DEFINITIONS.filter((d) => d.category === cat).map((d) => (
-                <option key={d.type} value={d.type}>
-                  {d.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
       </h2>
+      <div className="flex flex-col gap-3 border-b border-(--color-border) p-3" role="group" aria-label="Add effect">
+        {(["color", "detail", "stylize"] as const).map((cat) => (
+          <div key={cat}>
+            <h3 className="mb-1.5 text-(--color-text-muted)">{CATEGORY_LABEL[cat]}</h3>
+            <div className="grid grid-cols-3 gap-1.5">
+              {EFFECT_DEFINITIONS.filter((d) => d.category === cat).map((d) => (
+                <button key={d.type} type="button" disabled={locked} onClick={() => onAdd(d.type)} data-add-effect={d.type} title={`Add ${d.label.toLowerCase()}`} className="overflow-hidden rounded-md border border-(--color-border) text-left hover:border-primary-400 disabled:opacity-40">
+                  <span className="relative block h-9 overflow-hidden" aria-hidden="true">
+                    <span className="absolute inset-0 bg-[radial-gradient(circle_at_70%_35%,#fde68a_0_14%,transparent_15%),linear-gradient(to_top,#1e3a5f_0_34%,#c2703d_35%,#f3b27a)]" />
+                    {/* The right half shows what the effect does. */}
+                    <span className="absolute inset-y-0 right-0 left-1/2 overflow-hidden border-l border-white/70">
+                      <span className="absolute inset-y-0 right-0 w-[200%] bg-[radial-gradient(circle_at_70%_35%,#fde68a_0_14%,transparent_15%),linear-gradient(to_top,#1e3a5f_0_34%,#c2703d_35%,#f3b27a)]" style={SAMPLE[d.type]} />
+                      {d.type === "vignette" && <span className="absolute inset-0 bg-[radial-gradient(circle_at_0%_50%,transparent_30%,#000)]" />}
+                      {d.type === "grain" && <span className="absolute inset-0 bg-[repeating-conic-gradient(#0006_0_25%,#fff4_0_50%)] bg-[length:3px_3px]" />}
+                    </span>
+                  </span>
+                  <span className="block truncate px-1.5 py-1 text-[11px]">{d.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
       {effects.length === 0 ? (
-        <p className="p-3 text-(--color-text-muted)">No effects. Effects run top to bottom, on this layer only, and never change the original media.</p>
+        <p className="p-3 text-(--color-text-muted)">Click an effect to add it to this layer. You can stack as many as you like.</p>
       ) : (
         <ol className="divide-y divide-(--color-border)">
           {effects.map((fx, index) => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronDown, FolderOpen, History, Link2, Loader2, LifeBuoy, Save, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FolderOpen, History, Link2, Loader2, LifeBuoy, Save, ShieldAlert } from "lucide-react";
 import type { TimelineEngine } from "../../../../lib/timeline/engine";
 import type { MediaFrameProvider } from "../../../../lib/composition/media-frame-provider";
 import type { AudioSourceStore } from "../../../../lib/audio/source-store";
@@ -182,6 +182,9 @@ export interface ProjectFileActions {
   open: () => void;
   openRecent: (meta: ProjectMeta) => void;
   recover: (r: Recoverable) => void;
+  save: () => void;
+  saveAs: () => void;
+  versions: () => void;
 }
 
 export function ProjectFileBar({
@@ -278,12 +281,11 @@ export function ProjectFileBar({
     });
   const openRef = useRef(open);
   openRef.current = open;
-  const actionsRef = useRef({ recover, openRecent });
-  actionsRef.current = { recover, openRecent };
+  const actionsRef = useRef({ recover, openRecent, save, saveAs, versions: () => showVersions() });
+  actionsRef.current = { recover, openRecent, save, saveAs, versions: () => showVersions() };
   useEffect(() => {
-    onActions?.({ open: () => void openRef.current(), openRecent: (m) => void actionsRef.current.openRecent(m), recover: (r) => void actionsRef.current.recover(r) });
+    onActions?.({ open: () => void openRef.current(), openRecent: (m) => void actionsRef.current.openRecent(m), recover: (r) => void actionsRef.current.recover(r), save: () => void actionsRef.current.save(), saveAs: () => void actionsRef.current.saveAs(), versions: () => void actionsRef.current.versions() });
   }, [onActions]);
-  const [menu, setMenu] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -356,16 +358,10 @@ export function ProjectFileBar({
           busy={!!busy}
           error={autosave.state === "error"}
           dirty={state.dirty}
-          menu={menu}
-          setMenu={setMenu}
           onRename={(n) => manager.rename(n)}
-          onSave={save}
-          onSaveAs={saveAs}
-          onOpen={open}
-          onVersions={showVersions}
         />
       )}
-      <div className={compact ? "fixed top-16 left-1/2 z-40 flex w-[min(760px,92vw)] -translate-x-1/2 flex-col gap-2 empty:hidden" : "contents"}>
+      <div className={compact ? "fixed top-20 left-1/2 z-40 flex w-[min(760px,92vw)] -translate-x-1/2 flex-col gap-2 empty:hidden" : "contents"}>
       {!hideRecovery && p.recoverable.map((r) => (
         <div key={r.sessionId} role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-warning-500/40 bg-warning-500/10 px-3 py-2 text-body-sm" data-testid="recovery-banner">
           <LifeBuoy className="h-4 w-4" />
@@ -443,7 +439,12 @@ export function ProjectFileBar({
 
       {versions && (
         <div className={`rounded-xl border border-(--color-border) bg-(--color-surface) px-3 py-2 text-caption ${compact ? "shadow-lg" : ""}`} data-testid="project-versions">
-          <div className="mb-1 font-medium">Version history (this browser)</div>
+          <div className="mb-1 flex items-center justify-between font-medium">
+            Version history (this browser)
+            <button type="button" onClick={() => setVersions(null)} aria-label="Close version history" className="px-1">
+              ✕
+            </button>
+          </div>
           {versions.length === 0 && <div className="text-(--color-text-muted)">No versions yet — they appear after the first save or autosave.</div>}
           <ul className="max-h-48 overflow-auto">
             {versions.map((v) => (
@@ -542,85 +543,23 @@ export function ProjectFileBar({
   );
 }
 
-/** The slim project row of the editor shell's top bar: name, save state, and a File menu. */
-function CompactRow({
-  name,
-  nameKey,
-  status,
-  busy,
-  error,
-  dirty,
-  menu,
-  setMenu,
-  onRename,
-  onSave,
-  onSaveAs,
-  onOpen,
-  onVersions,
-}: {
-  name: string;
-  nameKey: string;
-  status: string;
-  busy: boolean;
-  error: boolean;
-  dirty: boolean;
-  menu: boolean;
-  setMenu: (v: boolean) => void;
-  onRename: (n: string) => void;
-  onSave: () => void;
-  onSaveAs: () => void;
-  onOpen: () => void;
-  onVersions: () => void;
-}) {
-  const item = "flex w-full items-center justify-between gap-6 rounded-md px-2.5 py-1.5 text-left text-caption hover:bg-(--color-bg-subtle)";
-  const pick = (fn: () => void) => () => {
-    setMenu(false);
-    fn();
-  };
+/** The project's name and save state in the editor shell's top bar. Saving, opening and history are in its File menu. */
+function CompactRow({ name, nameKey, status, busy, error, dirty, onRename }: { name: string; nameKey: string; status: string; busy: boolean; error: boolean; dirty: boolean; onRename: (n: string) => void }) {
   return (
-    <div className="relative flex min-w-0 items-center gap-1">
-      <div className="min-w-0">
-        <input
-          aria-label="Project name"
-          defaultValue={name}
-          key={nameKey}
-          onBlur={(e) => onRename(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          className="w-44 truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-body-sm font-semibold hover:border-(--color-border) focus:border-primary-500 focus:outline-none"
-        />
-        <div className={`flex items-center gap-1 px-1.5 text-[11px] leading-tight ${error ? "text-danger-500" : "text-(--color-text-faint)"}`} data-testid="project-status" role="status">
-          {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <span className={`h-1.5 w-1.5 rounded-full ${error ? "bg-danger-500" : dirty ? "bg-warning-500" : "bg-success-500"}`} aria-hidden="true" />}
-          <span className="max-w-56 truncate">{status}</span>
-        </div>
-      </div>
-      <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-haspopup="menu" className="flex items-center gap-1 rounded-md px-2 py-1 text-caption font-medium text-(--color-text-muted) hover:bg-(--color-bg-subtle) hover:text-(--color-text)">
-        File <ChevronDown className="h-3.5 w-3.5" />
-      </button>
-      {menu && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setMenu(false)} aria-hidden="true" />
-          <div role="menu" className="absolute top-full left-0 z-50 mt-1 w-56 rounded-xl border border-(--color-border) bg-(--color-surface-raised) p-1 shadow-lg animate-fade-in">
-            <button type="button" role="menuitem" className={item} onClick={pick(onSave)}>
-              <span className="flex items-center gap-2"><Save className="h-3.5 w-3.5" /> Save</span>
-              <span className="text-(--color-text-faint)">⌘S</span>
-            </button>
-            <button type="button" role="menuitem" className={item} onClick={pick(onSaveAs)}>
-              <span className="pl-5.5">Save as…</span>
-              <span className="text-(--color-text-faint)">⇧⌘S</span>
-            </button>
-            <button type="button" role="menuitem" className={item} onClick={pick(onOpen)}>
-              <span className="flex items-center gap-2"><FolderOpen className="h-3.5 w-3.5" /> Open…</span>
-            </button>
-            <div className="my-1 h-px bg-(--color-border)" />
-            <button type="button" role="menuitem" className={item} onClick={pick(onVersions)}>
-              <span className="flex items-center gap-2"><History className="h-3.5 w-3.5" /> Version history</span>
-            </button>
-            <a role="menuitem" className={item} href="/tools/video/video-editor">
-              <span className="pl-5.5">New project</span>
-            </a>
-          </div>
-        </>
-      )}
+    <div className="flex min-w-0 items-center gap-1.5" title={status}>
+      {busy ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${error ? "bg-danger-500" : dirty ? "bg-warning-500" : "bg-success-500"}`} aria-hidden="true" />}
+      <input
+        aria-label="Project name"
+        defaultValue={name}
+        key={nameKey}
+        size={Math.min(28, Math.max(10, name.length))}
+        onBlur={(e) => onRename(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        className="min-w-0 truncate rounded-[4px] border border-transparent bg-transparent px-1 py-0.5 text-[12px] font-medium hover:border-(--color-border) focus:border-primary-500 focus:outline-none"
+      />
+      <span className={`hidden max-w-52 truncate text-[11px] xl:inline ${error ? "text-danger-500" : "text-(--color-text-faint)"}`} data-testid="project-status" role="status">
+        {status}
+      </span>
     </div>
   );
 }

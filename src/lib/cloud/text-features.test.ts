@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scriptWriterFeature, translateCaptionsFeature, TRANSLATE_CHUNK, TRANSLATE_MAX_CUES } from "./features";
-import { usageCostUsd } from "./anthropic";
+import { isAccountProblem, usageCostUsd } from "./anthropic";
+import { workerMode } from "./config";
 import { matchTranslations, scriptPrompt, translationPrompt } from "./text-runners";
 
 const cues = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, text: `Line number ${i}` }));
@@ -60,5 +61,20 @@ describe("provider cost", () => {
   it("prices Haiku 5.5 usage, with the long-context rate past 100K input tokens", () => {
     expect(usageCostUsd({ input_tokens: 1_000_000, output_tokens: 1_000_000, cache_creation_input_tokens: null, cache_read_input_tokens: null })).toBeCloseTo(0.6 * 5);
     expect(usageCostUsd({ input_tokens: 10_000, output_tokens: 2_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 })).toBeCloseTo(0.002);
+  });
+});
+
+describe("running jobs", () => {
+  it("an empty balance or bad key is our problem, a bad request isn't", () => {
+    expect(isAccountProblem(400, "Your credit balance is too low to access the Anthropic API.")).toBe(true);
+    expect(isAccountProblem(401, "invalid x-api-key")).toBe(true);
+    expect(isAccountProblem(400, "max_tokens: too large")).toBe(false);
+  });
+  it("only the deployed server takes jobs unless told otherwise", () => {
+    expect(workerMode(undefined, "production")).toBe("inline");
+    expect(workerMode(undefined, "development")).toBe("off");
+    expect(workerMode(undefined, undefined)).toBe("off");
+    expect(workerMode("on", "development")).toBe("inline");
+    expect(workerMode("off", "production")).toBe("off");
   });
 });

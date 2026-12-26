@@ -80,55 +80,17 @@ export async function loadSegmenter(onProgress?: (p: CutoutProgress) => void): P
   return promise;
 }
 
-// Running a segmentation model on every frame of a real video, in-browser,
-// would take minutes even for short clips — these bounds keep total inference
-// calls (and therefore processing time) reasonable at the cost of some motion
-// smoothness in the cutout layer, which ffmpeg later samples on/off with
-// `enable=between(...)` the same way the rest of this app chains drawtext.
-const MAX_FRAMES = 90;
-const MIN_SAMPLE_FPS = 2;
-const MAX_SAMPLE_FPS = 8;
+// Every frame gets its own cutout up to this many (20 s at 30 fps); longer clips are spread thinner rather than taking
+// ever longer, since each one is a full run of the model. Export reads them as one image sequence, so the number doesn't
+// matter to ffmpeg.
+const MAX_FRAMES = 600;
+const MIN_SAMPLE_FPS = 4;
+const MAX_SAMPLE_FPS = 30;
 const MAX_CUTOUT_WIDTH = 640;
 
 export function pickCutoutSampleFps(durationSeconds: number): number {
   if (durationSeconds <= 0) return MAX_SAMPLE_FPS;
-  const fps = MAX_FRAMES / durationSeconds;
-  return Math.min(MAX_SAMPLE_FPS, Math.max(MIN_SAMPLE_FPS, fps));
-}
-
-/**
- * Hard ceiling on how many cutout frames ever become separate ffmpeg inputs
- * at export time, independent of `pickCutoutSampleFps`'s duration-based
- * heuristic above (which alone can't guarantee a small count — e.g. a long
- * clip pushed to the fps floor still multiplies out to well over 100
- * frames). This matters because export gives each sampled frame its own
- * `-loop 1` ffmpeg input, and this build's core-mt wasm ffmpeg only has a
- * small, fixed pthread pool (hardwareConcurrency+4, patched in
- * scripts/copy-ffmpeg-core.mjs) — each simultaneously-open looped input
- * holds one of those threads for the *entire run* (they never hit EOF to
- * free it), so once open inputs outnumber the pool, the remaining ones wait
- * forever for a thread that's never coming back: a silent, permanent hang,
- * not an error. Confirmed empirically: 8 cutout inputs on an 8-core (pool
- * size 12) machine exported fine; 24 hung indefinitely at 0% with no
- * console error. Reserving a few threads for the main video input, encoder,
- * and filtergraph bookkeeping keeps this safely under the pool on any
- * device, including low-core ones ffmpeg-core sizes down to a pool of ~8.
- */
-function maxSafeCutoutInputs(): number {
-  const cores = typeof navigator !== "undefined" && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
-  return Math.max(4, Math.min(cores - 2, 12));
-}
-
-/** Evenly thins `times` down to `cap` entries (keeping the first and last) when it's already longer — cheaper and simpler than re-deriving a slower fps after the fact. */
-function capSampleTimes(times: number[], cap: number): number[] {
-  if (times.length <= cap) return times;
-  if (cap <= 1) return [times[0]];
-  const result: number[] = [];
-  for (let i = 0; i < cap; i++) {
-    const idx = Math.round((i * (times.length - 1)) / (cap - 1));
-    result.push(times[idx]);
-  }
-  return result;
+  return Math.min(MAX_SAMPLE_FPS, Math.max(MIN_SAMPLE_FPS, MAX_FRAMES / durationSeconds));
 }
 
 export function waitForSeek(video: HTMLVideoElement): Promise<void> {
@@ -142,13 +104,12 @@ export function waitForSeek(video: HTMLVideoElement): Promise<void> {
 }
 
 /**
- * Shared scaffolding for both cutout strategies below: works out a safe,
- * capped set of sample times, seeks `video` to each one, draws it into a
+ * Shared scaffolding for both cutout strategies below: works out the
+ * sample times, seeks `video` to each one, draws it into a
  * fresh per-frame canvas at the (possibly downscaled) working resolution,
  * and hands that canvas to `produceBlob` to actually run the segmentation
  * model and return the cut-out PNG. Keeping this here means the sampling/
- * seeking/cap/progress logic — and its safety margin against ffmpeg's
- * pthread pool (see `maxSafeCutoutInputs`) — only has to be right in one
+ * seeking/progress logic only has to be right in one
  * place. Exported so src/lib/matting/pipeline/video-cutout.ts can reuse the
  * exact same sampling behavior for its router-driven alternative to
  * generateSubjectCutouts below.
@@ -174,9 +135,12 @@ export async function sampleTrimmedFrames(
     onProgress,
     produceBlob,
     signal,
+    maxFrames,
   }: {
     start: number;
     end: number;
+    /** At most this many frames, spread evenly. Default: see pickCutoutSampleFps. */
+    maxFrames?: number;
     onProgress?: (p: CutoutProgress) => void;
     produceBlob: (canvas: HTMLCanvasElement, index: number) => Promise<Blob | null>;
     /** PHASE 14 — checked between frames; stops scheduling new work but lets any already-in-flight `produceBlob` call finish (there's no way to interrupt an in-progress model inference). */
@@ -192,12 +156,9 @@ export async function sampleTrimmedFrames(
   const outW = Math.max(2, Math.round((naturalW * scale) / 2) * 2);
   const outH = Math.max(2, Math.round((naturalH * scale) / 2) * 2);
 
-  const fps = pickCutoutSampleFps(duration);
+  const fps = Math.min(pickCutoutSampleFps(duration), maxFrames ? maxFrames / duration : Infinity);
   const step = 1 / fps;
-  let times: number[] = [];
-  for (let t = start; t < end; t += step) times.push(t);
-  if (times.length === 0) times.push(start);
-  times = capSampleTimes(times, maxSafeCutoutInputs());
+  const times = Array.from({ length: Math.max(1, Math.ceil(duration * fps - 1e-6)) }, (_, i) => start + i * step);
 
   const drawFrame = (): HTMLCanvasElement | null => {
     const frameCanvas = document.createElement("canvas");
@@ -232,7 +193,8 @@ export async function sampleTrimmedFrames(
     for (let i = 0; i < times.length; i++) {
       if (signal?.aborted) break;
       const t = times[i];
-      video.currentTime = t;
+      // The middle of the frame: exactly on its edge, rounding can land on the one before.
+      video.currentTime = Math.min(t + step / 2, Math.max(t, end - 0.001));
       await waitForSeek(video);
       const frameCanvas = drawFrame();
 

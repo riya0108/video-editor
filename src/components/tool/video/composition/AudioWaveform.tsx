@@ -10,7 +10,7 @@ import { clipGainAt, waveformColumns, type WaveformPeaks } from "../../../../lib
  * come from the audio source store; the envelope from the same function the
  * mixer uses.
  */
-export default function AudioWaveform({ clip, peaks, fps, comp, color = "rgba(255,255,255,0.85)" }: { clip: Clip; peaks: WaveformPeaks; fps: number; comp: { width: number; height: number }; color?: string }) {
+export default function AudioWaveform({ clip, peaks, fps, comp, color = "rgba(255,255,255,0.85)", className = "inset-0 h-full" }: { clip: Clip; peaks: WaveformPeaks; fps: number; comp: { width: number; height: number }; color?: string; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -18,7 +18,7 @@ export default function AudioWaveform({ clip, peaks, fps, comp, color = "rgba(25
     if (!canvas || !isTrimmableContent(clip.content)) return;
     const draw = () => {
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const w = Math.max(1, Math.min(8000, Math.round(canvas.clientWidth * dpr))); // a zoomed-in clip can be wider than a canvas may be
       const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
@@ -55,5 +55,5 @@ export default function AudioWaveform({ clip, peaks, fps, comp, color = "rgba(25
     return () => ro.disconnect();
   }, [clip, peaks, fps, comp, color]);
 
-  return <canvas ref={ref} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden data-waveform={clip.id} />;
+  return <canvas ref={ref} className={`pointer-events-none absolute w-full ${className}`} aria-hidden data-waveform={clip.id} />;
 }

@@ -6,7 +6,7 @@ import { useMediaRecorder } from "../../../lib/hooks/useMediaRecorder";
 import { useMediaDevices } from "../../../lib/hooks/useMediaDevices";
 import { stopAllTracks } from "../../../lib/media/mix-audio";
 import {
-  VIDEO_RECORDER_MIME_CANDIDATES,
+  CAMERA_RECORDER_MIME_CANDIDATES,
   extensionForMimeType,
   pickSupportedMimeType,
 } from "../../../lib/media/pick-mime-type";
@@ -16,12 +16,12 @@ export default function VideoRecorderTool() {
   const { devices: cameras, refresh: refreshCameras } = useMediaDevices("videoinput");
   const { devices: mics, refresh: refreshMics } = useMediaDevices("audioinput");
 
-  const [hasPreview, setHasPreview] = useState(false);
+  const [preview, setPreview] = useState<MediaStream | null>(null);
+  const hasPreview = preview !== null;
   const [cameraId, setCameraId] = useState<string>("");
   const [micId, setMicId] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
-  const previewRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
   const openPreview = async (constraints?: { videoId?: string; audioId?: string }) => {
@@ -29,12 +29,17 @@ export default function VideoRecorderTool() {
     try {
       stopAllTracks(streamRef.current);
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: constraints?.videoId ? { deviceId: { exact: constraints.videoId } } : true,
+        video: {
+          // Without these, browsers open the camera at 640x480.
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          frameRate: { ideal: 30 },
+          ...(constraints?.videoId ? { deviceId: { exact: constraints.videoId } } : {}),
+        },
         audio: constraints?.audioId ? { deviceId: { exact: constraints.audioId } } : true,
       });
       streamRef.current = stream;
-      if (previewRef.current) previewRef.current.srcObject = stream;
-      setHasPreview(true);
+      setPreview(stream);
 
       const videoTrack = stream.getVideoTracks()[0];
       const audioTrack = stream.getAudioTracks()[0];
@@ -50,21 +55,21 @@ export default function VideoRecorderTool() {
 
   const startRecording = () => {
     if (!streamRef.current) return;
-    const mimeType = pickSupportedMimeType(VIDEO_RECORDER_MIME_CANDIDATES);
-    recorder.start(streamRef.current, mimeType);
+    const mimeType = pickSupportedMimeType(CAMERA_RECORDER_MIME_CANDIDATES);
+    recorder.start(streamRef.current, mimeType, 10_000_000);
   };
 
   const stopRecording = () => {
     recorder.stop();
     stopAllTracks(streamRef.current);
     streamRef.current = null;
-    setHasPreview(false);
+    setPreview(null);
   };
 
   const reset = () => {
     stopAllTracks(streamRef.current);
     streamRef.current = null;
-    setHasPreview(false);
+    setPreview(null);
     recorder.reset();
   };
 
@@ -87,7 +92,15 @@ export default function VideoRecorderTool() {
     <div className="rounded-xl border border-(--color-border) bg-(--color-surface) p-5 shadow-sm">
       <div className="overflow-hidden rounded-lg bg-black">
         {hasPreview ? (
-          <video ref={previewRef} autoPlay muted playsInline className="max-h-96 w-full -scale-x-100" />
+          <video
+            ref={(el) => {
+              if (el && el.srcObject !== preview) el.srcObject = preview;
+            }}
+            autoPlay
+            muted
+            playsInline
+            className="max-h-96 w-full -scale-x-100"
+          />
         ) : (
           <div className="flex h-96 flex-col items-center justify-center gap-3 text-white/70">
             <Video size={40} />
@@ -149,7 +162,7 @@ export default function VideoRecorderTool() {
             <button
               type="button"
               onClick={() => openPreview()}
-              className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-6 py-3 font-semibold text-white transition-colors hover:bg-primary-600"
+              className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-6 py-3 font-semibold text-white transition-colors hover:bg-primary-700"
             >
               <Camera size={16} />
               Enable camera

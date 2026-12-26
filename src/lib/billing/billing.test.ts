@@ -35,6 +35,8 @@ describe("webhook events", () => {
       currentPeriodEnd: new Date(1_765_592_000_000).toISOString(),
       payment: { ref: "pay_1", amountMinor: 29_900, currency: "INR" },
       replaces: null,
+      startsAt: null,
+      offer: null,
     });
   });
 
@@ -48,6 +50,14 @@ describe("webhook events", () => {
     expect(status("halted")).toBe("pro:year:expired");
     expect(status("cancelled")).toBe("pro:year:cancelled");
     expect(status("weird")).toBe("ignore");
+  });
+
+  it("a paid reduced first month is an active plan; a later start is only scheduled", () => {
+    const parse = (o: Record<string, unknown>) => parseRazorpayEvent({ event: "subscription.authenticated", payload: { subscription: { entity: sub({ status: "authenticated", current_start: null, current_end: null, start_at: 1_765_592_000, paid_count: 0, ...o }) } } }, PLAN_IDS);
+    const end = new Date(1_765_592_000_000).toISOString();
+    expect(parse({ notes: { user_id: "u-1", first_month: "10000", offer: "first", started: "2025-11-13T00:00:00Z" } })).toMatchObject({ status: "active", currentPeriodEnd: end, offer: "first", payment: { ref: "sub_1:first", amountMinor: 10_000 } });
+    expect(parse({ notes: { user_id: "u-1", starts_later: "1", replaces: "sub_0" } })).toMatchObject({ status: "pending", startsAt: end, replaces: "sub_0", payment: null });
+    expect(parse({ status: "active", notes: { user_id: "u-1" } })).toMatchObject({ status: "pending", startsAt: null }); // started, not charged yet
   });
 
   it("ignores subscriptions it didn't create or plans it doesn't know", () => {

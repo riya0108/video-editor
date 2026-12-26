@@ -8,6 +8,7 @@ import { useFfmpegExport } from "../../../lib/hooks/useFfmpegExport";
 import { guessAudioExtension } from "../../../lib/ffmpeg/format";
 import { readAudioDuration } from "../../../lib/audio-metadata";
 import { formatTime } from "../../../lib/time";
+import { audioArgsFor } from "../../../lib/ffmpeg/encode-args";
 
 interface Clip {
   id: string;
@@ -81,7 +82,7 @@ export default function AudioJoinerTool() {
 
     const args: string[] = [];
     inputs.forEach((input) => args.push("-i", input.name));
-    args.push("-filter_complex", filterComplex, "-map", "[a]", "output.mp3");
+    args.push("-filter_complex", filterComplex, "-map", "[a]", ...audioArgsFor("mp3"), "output.mp3");
 
     await exportState.run(
       { inputs, args, outputName: "output.mp3", outputMimeType: "audio/mpeg" },
@@ -198,7 +199,7 @@ export default function AudioJoinerTool() {
             clips.some((c) => c.loading)
           }
           onClick={handleExport}
-          className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Link2 size={16} />
           {exportState.isProcessing

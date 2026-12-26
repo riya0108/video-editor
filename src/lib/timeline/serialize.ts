@@ -120,6 +120,7 @@ export function deserializeTimeline(json: string): TimelineModel {
           if (!w) fail(`Caption "${clipId}" has invalid word timings.`);
           c.content.words = w;
         }
+        if (c.content.emphasis !== undefined && !(isInt(c.content.emphasis) && c.content.emphasis >= -1)) delete c.content.emphasis;
         if (c.content.speaker !== undefined && typeof c.content.speaker !== "string") fail(`Caption "${clipId}" has an invalid speaker.`);
       }
       if (c.content.kind === "graphic") {

@@ -45,6 +45,8 @@ const SCHEDULE_LEAD_SEC = 0.05;
 export class AudioPlaybackEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private meters: AnalyserNode[] = [];
+  private meterBuf: Float32Array<ArrayBuffer> | null = null;
   private nodes: AudioScheduledSourceNode[] = [];
   private startCtxTime = 0;
   private startSec = 0;
@@ -69,6 +71,18 @@ export class AudioPlaybackEngine {
       this.ctx = new AudioContext({ latencyHint: "interactive" });
       this.master = this.ctx.createGain();
       this.master.connect(this.ctx.destination);
+      // Level meters listen to the mix; they feed nothing, so they can't change what's heard.
+      const split = this.ctx.createChannelSplitter(2);
+      const stereo = this.ctx.createGain();
+      stereo.channelCount = 2;
+      stereo.channelCountMode = "explicit";
+      this.master.connect(stereo).connect(split);
+      this.meters = [0, 1].map((ch) => {
+        const a = this.ctx!.createAnalyser();
+        a.fftSize = 1024;
+        split.connect(a, ch);
+        return a;
+      });
     }
     if (this.ctx.state === "suspended") void this.ctx.resume();
     return this.ctx;
@@ -118,6 +132,18 @@ export class AudioPlaybackEngine {
     const elapsed = this.ctx.currentTime - this.startCtxTime - this.latency();
     // From a standstill, hold the first frame until sound actually starts; after an edit, keep the clock continuous.
     return (this.startSec + (this.continuous ? elapsed : Math.max(0, elapsed))) * this.fps;
+  }
+
+  /** Peak level of the mix right now, left and right, 0..1+ (above 1 clips). Zero when stopped. */
+  levels(): [number, number] {
+    if (!this._playing || this.meters.length < 2) return [0, 0];
+    const buf = (this.meterBuf ??= new Float32Array(this.meters[0].fftSize));
+    return this.meters.map((m) => {
+      m.getFloatTimeDomainData(buf);
+      let peak = 0;
+      for (const v of buf) if (Math.abs(v) > peak) peak = Math.abs(v);
+      return peak;
+    }) as [number, number];
   }
 
   setMasterVolume(v: number): void {

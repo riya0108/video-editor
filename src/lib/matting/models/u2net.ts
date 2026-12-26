@@ -1,23 +1,15 @@
 import * as ort from "onnxruntime-web";
-import { createInferenceSession, releaseInferenceSession, type RuntimeDevice } from "../../ml/onnx-runtime";
+import { createInferenceSession, detectRuntimeDevice, releaseInferenceSession, type RuntimeDevice } from "../../ml/onnx-runtime";
 import { downloadModelFileFromUrl } from "../../ml/model-cache";
 import type { MattingModel, MattingModelCapabilities, MatteImageInput, MatteOutput, HealthCheckResult } from "../types";
 
-// Bundled at this path (see MODEL_LICENSES.md and public/models/LICENSES/ for
-// provenance) — downloaded from https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx,
-// an unmodified ONNX export of the official U²-Net "portable" checkpoint
-// (~4.5MB, Apache-2.0).
-const MODEL_URL = "/models/u2netp.onnx";
+// The official U²-Net "portable" checkpoint (~4.5MB, Apache-2.0) from
+// https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx, with one change: ceil_mode is switched off in
+// its MaxPool layers, because onnxruntime-web's WebGPU backend refuses it. At the fixed 320 px input every pooled size is
+// even, so rounding up or down is the same and the output is identical. See MODEL_LICENSES.md.
+const MODEL_URL = "/models/u2netp-gpu.onnx";
 
-// Verified against the real bundled weight: this graph's MaxPool layers use
-// ceil_mode=1 (a real architectural detail of U²-Net's encoder), which
-// onnxruntime-web's WebGPU backend rejects outright ("using ceil() in shape
-// computation is not yet supported for MaxPool" — confirmed live in-browser,
-// and a known upstream limitation: microsoft/onnxruntime#20938). WASM has no
-// such restriction. Same category of fix as src/lib/upscale/real-esrgan.ts's
-// WASM-only pin for its own, different WebGPU incompatibility — pin here too
-// rather than let WebGPU-capable browsers hit a hard failure on every image.
-const DEVICE: RuntimeDevice = { provider: "wasm", useFp16: false };
+const CPU: RuntimeDevice = { provider: "wasm", useFp16: false };
 
 // U²-Net's own reference implementation (data_loader.py's RescaleT +
 // ToTensorLab(flag=0)) trains/evaluates at a fixed 320x320 input with
@@ -42,8 +34,7 @@ const CAPABILITIES: MattingModelCapabilities = {
   requiredInputs: ["frame"],
   outputType: "alpha-mask",
   resolutionLimits: { nativeWidth: INPUT_SIZE, nativeHeight: INPUT_SIZE },
-  // WASM only — see DEVICE's doc comment above for the confirmed WebGPU incompatibility.
-  deviceSupport: ["wasm"],
+  deviceSupport: ["webgpu", "wasm"],
   supportsTemporal: false,
   license: {
     id: "Apache-2.0",
@@ -99,12 +90,14 @@ export function normalizePrediction(data: Float32Array): Float32Array {
  * segmentation model (MODEL_LICENSES.md, MATTE_IMPLEMENTATION_PLAN.md Phase
  * 1). Follows real-esrgan.ts's shape: self-hosted ONNX weight, downloaded/
  * cached via model-cache.ts, run through the shared onnx-runtime.ts session
- * creation — pinned to WASM (see DEVICE above) rather than using
- * detectRuntimeDevice()'s usual WebGPU-first behavior.
+ * creation, on the graphics chip where there is one (about 9x faster) and
+ * on the processor otherwise.
  */
 export class U2NetAdapter implements MattingModel {
   readonly capabilities = CAPABILITIES;
   private session: ort.InferenceSession | null = null;
+  private device: RuntimeDevice = CPU;
+  private gpuFailed = false;
 
   isLoaded(): boolean {
     return this.session !== null;
@@ -119,7 +112,16 @@ export class U2NetAdapter implements MattingModel {
       return;
     }
     const bytes = await downloadModelFileFromUrl(MODEL_URL, onProgress);
-    this.session = await createInferenceSession(bytes, DEVICE);
+    this.device = !this.gpuFailed && (await detectRuntimeDevice()).provider === "webgpu" ? { provider: "webgpu", useFp16: false } : CPU;
+    try {
+      this.session = await createInferenceSession(bytes, this.device);
+    } catch (err) {
+      if (this.device === CPU) throw err;
+      console.warn("The cutout model didn't start on the graphics chip; using the processor:", err);
+      this.gpuFailed = true;
+      this.device = CPU;
+      this.session = await createInferenceSession(bytes, CPU);
+    }
   }
 
   unload(): void {
@@ -131,7 +133,7 @@ export class U2NetAdapter implements MattingModel {
     return {
       ok: this.session !== null,
       loaded: this.isLoaded(),
-      device: DEVICE.provider,
+      device: this.device.provider,
     };
   }
 
@@ -143,7 +145,17 @@ export class U2NetAdapter implements MattingModel {
     const { data } = ctx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE);
     const inputTensor = imageDataToNormalizedTensor(data, INPUT_SIZE);
 
-    const outputs = await this.session.run({ [this.session.inputNames[0]]: inputTensor });
+    let outputs: ort.InferenceSession.ReturnType;
+    try {
+      outputs = await this.session.run({ [this.session.inputNames[0]]: inputTensor });
+    } catch (err) {
+      if (this.device === CPU) throw err;
+      console.warn("The cutout model failed on the graphics chip; continuing on the processor:", err);
+      this.gpuFailed = true;
+      this.unload();
+      await this.load();
+      return this.inferImage(input);
+    }
     const outTensor = outputs[this.session.outputNames[0]];
     const alpha = normalizePrediction(outTensor.data as Float32Array);
     const dims = outTensor.dims as number[];

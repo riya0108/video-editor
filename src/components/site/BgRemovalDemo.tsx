@@ -75,16 +75,18 @@ export default function BgRemovalDemo() {
     const onUp = () => setDragging(false);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
   }, [dragging, updateFromClientX]);
 
   return (
     <div
       ref={containerRef}
-      className="relative aspect-[16/10] w-full touch-none select-none overflow-hidden rounded-2xl border border-(--color-border) bg-black shadow-lg"
+      className="relative aspect-[16/10] w-full touch-pan-y select-none overflow-hidden rounded-xl border border-(--color-border-strong) bg-black"
       onPointerDown={(e) => {
         setDragging(true);
         updateFromClientX(e.clientX);
@@ -95,10 +97,10 @@ export default function BgRemovalDemo() {
         <canvas ref={beforeCanvasRef} className="h-full w-full object-cover" />
       </div>
 
-      <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/60 px-3 py-1 text-caption font-semibold text-white backdrop-blur-sm">
+      <span className="pointer-events-none absolute left-3 top-3 rounded-md bg-black/60 px-3 py-1 text-caption font-semibold text-white backdrop-blur-sm">
         Green screen
       </span>
-      <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-black/60 px-3 py-1 text-caption font-semibold text-white backdrop-blur-sm">
+      <span className="pointer-events-none absolute right-3 top-3 rounded-md bg-black/60 px-3 py-1 text-caption font-semibold text-white backdrop-blur-sm">
         Background removed
       </span>
 

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { serverEnv } from "../server-env";
 import type { SubscriptionStatus } from "../cloud/db";
-import { getPack, PLANS, type BillingInterval, type PackId, type PlanId } from "./catalog";
+import { addMonth, getPack, getPlan, PLANS, type BillingInterval, type PackId, type PlanId } from "./catalog";
 
 /**
  * RAZORPAY (server-only) — Indian plans and credit packs (PHASE4_PLAN.md §4). Card and UPI details never reach our
@@ -63,14 +63,48 @@ export interface RazorpaySubscription {
   current_start: number | null;
   current_end: number | null;
   start_at?: number | null;
+  paid_count?: number;
   notes?: Record<string, string> | [];
 }
 
-/** Starts a subscription for the checkout window. Plans renew until cancelled (up to 10 years of cycles). */
-export async function createSubscription(userId: string, plan: PlanId, interval: BillingInterval, replaces?: string): Promise<RazorpaySubscription> {
+/** How the subscription starts (catalog.ts `quote`): a reduced first month, a later start, or neither (full price now). */
+export interface SubscriptionStart {
+  /** Paid now for the first month; the plan's own price is first charged a month later. */
+  firstMonth?: { amount: number; offer: "first" | "upgrade" };
+  /** Nothing due now (Razorpay takes a refundable ₹5 to approve UPI); first charged then. */
+  startsAt?: string;
+  /** The subscription this one takes over from. */
+  replaces?: string;
+}
+
+/**
+ * Starts a subscription for the checkout window. Plans renew until cancelled (up to 10 years of cycles). Reduced first
+ * months use an upfront amount plus a later start rather than Razorpay "offers", which work for one payment method each.
+ */
+export async function createSubscription(userId: string, plan: PlanId, interval: BillingInterval, start: SubscriptionStart = {}): Promise<RazorpaySubscription> {
   const planId = razorpayConfig().planIds[`${plan}:${interval}`];
   if (!planId) throw new BillingError("That plan isn't set up on this server yet.", 503);
-  return api<RazorpaySubscription>("POST", "/subscriptions", { plan_id: planId, total_count: interval === "month" ? 120 : 10, quantity: 1, customer_notify: 1, notes: { user_id: userId, plan, interval, ...(replaces ? { replaces } : {}) } });
+  const now = new Date();
+  const { firstMonth, startsAt, replaces } = start;
+  const startAt = firstMonth ? addMonth(now) : startsAt ? new Date(startsAt) : null;
+  return api<RazorpaySubscription>("POST", "/subscriptions", {
+    plan_id: planId,
+    total_count: interval === "month" ? 120 : 10,
+    quantity: 1,
+    customer_notify: 1,
+    // An unpaid checkout can't be finished later, when its price may no longer apply.
+    expire_by: Math.floor(now.getTime() / 1000) + 30 * 60,
+    ...(startAt ? { start_at: Math.floor(startAt.getTime() / 1000) } : {}),
+    ...(firstMonth ? { addons: [{ item: { name: `${getPlan(plan)!.name}: first month`, amount: firstMonth.amount, currency: "INR" } }] } : {}),
+    notes: {
+      user_id: userId,
+      plan,
+      interval,
+      ...(replaces ? { replaces } : {}),
+      ...(startsAt ? { starts_later: "1" } : {}),
+      ...(firstMonth ? { first_month: String(firstMonth.amount), offer: firstMonth.offer, started: now.toISOString() } : {}),
+    },
+  });
 }
 
 export async function createOrder(userId: string, pack: PackId): Promise<{ id: string; amount: number; currency: string }> {
@@ -79,9 +113,17 @@ export async function createOrder(userId: string, pack: PackId): Promise<{ id: s
   return api("POST", "/orders", { amount: p.inr, currency: "INR", receipt: `${pack}-${Date.now()}`, notes: { user_id: userId, pack } });
 }
 
-export async function cancelSubscription(subId: string): Promise<RazorpaySubscription> {
-  return api("POST", `/subscriptions/${encodeURIComponent(subId)}/cancel`, { cancel_at_cycle_end: 1 });
+/**
+ * Stops renewal and keeps the plan until the paid time ends. Before the first regular charge (a reduced first month, or
+ * a later start) Razorpay has no billing cycle to finish, so it is cancelled at once; our own record keeps the paid time.
+ */
+export async function cancelSubscription(subId: string): Promise<{ status: string }> {
+  const s = await fetchSubscription(subId);
+  if (OVER.includes(s.status)) return s;
+  return api("POST", `/subscriptions/${encodeURIComponent(subId)}/cancel`, { cancel_at_cycle_end: s.status === "active" ? 1 : 0 });
 }
+
+const OVER = ["cancelled", "completed", "expired"];
 
 export const fetchSubscription = (subId: string) => api<RazorpaySubscription>("GET", `/subscriptions/${encodeURIComponent(subId)}`);
 
@@ -91,7 +133,7 @@ export const fetchSubscription = (subId: string) => api<RazorpaySubscription>("G
  */
 export async function endSubscription(subId: string): Promise<void> {
   const s = await fetchSubscription(subId);
-  if (["cancelled", "completed", "expired"].includes(s.status)) return;
+  if (OVER.includes(s.status)) return;
   await api("POST", `/subscriptions/${encodeURIComponent(subId)}/cancel`, { cancel_at_cycle_end: 0 });
 }
 
@@ -131,8 +173,11 @@ export type BillingAction =
       startedAt: string | null;
       currentPeriodEnd: string | null;
       payment: { ref: string; amountMinor: number; currency: string } | null;
-      /** The subscription an upgrade takes over from. */
+      /** The subscription this one takes over from. */
       replaces: string | null;
+      /** Approved, and first charged when the current plan ends. */
+      startsAt: string | null;
+      offer: "first" | "upgrade" | null;
     }
   | { kind: "pack"; userId: string; pack: PackId; credits: number; orderId: string; amountMinor: number; currency: string }
   | { kind: "ignore"; reason: string };
@@ -160,21 +205,30 @@ export function parseRazorpayEvent(e: RazorpayEvent, planIds = razorpayConfig().
     const match = (Object.entries(planIds) as [string, string][]).find(([, id]) => id === s.plan_id);
     if (!match) return { kind: "ignore", reason: `unknown plan ${s.plan_id}` };
     const [plan, interval] = match[0].split(":") as [PlanId, BillingInterval];
-    const status = STATUS[s.status];
+    let status = STATUS[s.status];
     if (!status) return { kind: "ignore", reason: `unknown status ${s.status}` };
+    const base = { kind: "subscription" as const, userId: notes.user_id, plan, interval, providerSubId: s.id, replaces: notes.replaces || null };
+    const firstMonth = Number(notes.first_month) || 0;
+    if (s.status === "authenticated" && firstMonth && s.start_at) {
+      // Razorpay only reaches this state once the reduced first month is paid. One fixed reference per subscription,
+      // because several events report the same payment.
+      return { ...base, status: "active", startedAt: notes.started ?? null, currentPeriodEnd: isoFromUnix(s.start_at), startsAt: null, offer: notes.offer === "upgrade" ? "upgrade" : "first", payment: { ref: `${s.id}:first`, amountMinor: firstMonth, currency: "INR" } };
+    }
+    if (s.status === "authenticated" && notes.starts_later) {
+      return { ...base, status: "pending", startedAt: null, currentPeriodEnd: null, startsAt: isoFromUnix(s.start_at), offer: null, payment: null };
+    }
+    // Started, but the first regular charge hasn't gone through yet: no new month until it has.
+    if (status === "active" && s.paid_count === 0) status = "pending";
     const p = e.payload?.payment?.entity;
     return {
-      kind: "subscription",
-      userId: notes.user_id,
-      plan,
-      interval,
+      ...base,
       status,
-      providerSubId: s.id,
       // The first billing period's start anchors the plan months; later events keep the stored anchor.
       startedAt: isoFromUnix(s.current_start ?? s.start_at),
       currentPeriodEnd: isoFromUnix(s.current_end),
       payment: name === "subscription.charged" && p?.id ? { ref: p.id, amountMinor: p.amount, currency: p.currency } : null,
-      replaces: notes.replaces || null,
+      startsAt: null,
+      offer: null,
     };
   }
   if (name === "order.paid") {

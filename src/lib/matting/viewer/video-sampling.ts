@@ -59,6 +59,7 @@ export async function sampleVideoMatte(
     end,
     onProgress,
     signal,
+    maxFrames: 12,
     produceBlob: async (canvas) => {
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       const sourceRgba = ctx ? ctx.getImageData(0, 0, canvas.width, canvas.height).data : new Uint8ClampedArray(canvas.width * canvas.height * 4);

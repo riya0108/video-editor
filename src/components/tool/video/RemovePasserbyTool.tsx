@@ -31,6 +31,7 @@ import {
 } from "../../../lib/ffmpeg/logo-removal";
 import { detectPersonTrack } from "../../../lib/ffmpeg/passerby-track";
 import { formatTime } from "../../../lib/time";
+import { H264_ARGS, mp4AudioArgs } from "../../../lib/ffmpeg/encode-args";
 
 interface Region {
   id: string;
@@ -291,16 +292,8 @@ export default function RemovePasserbyTool() {
           "1",
           "-filter_complex_threads",
           "1",
-          "-c:v",
-          "libx264",
-          "-threads",
-          "1",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-c:a",
-          "copy",
+          ...H264_ARGS,
+          ...mp4AudioArgs(ext),
           outputName,
         ],
         outputName,
@@ -561,7 +554,7 @@ export default function RemovePasserbyTool() {
               regions.length === 0
             }
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <UserRoundX size={16} />
             {exportState.isProcessing

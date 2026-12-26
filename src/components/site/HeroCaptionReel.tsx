@@ -90,12 +90,11 @@ export default function HeroCaptionReel() {
   if (!preset) return null;
 
   return (
-    <div className="relative mx-auto w-full max-w-[280px] animate-reel-float">
-      <div className="pointer-events-none absolute -inset-8 -z-10 rounded-full bg-primary-500/20 blur-3xl dark:bg-primary-500/25" />
+    <div className="relative mx-auto w-full max-w-[260px]">
 
       {/* Caption showcase pulled out of the phone itself — a floating card beside it, so the video plays clean while this cycles through the real presets. Mostly sits outside the phone's left edge (only ~4% of the phone's width is covered) so the demo video stays visible, and stays translucent so it reads as floating rather than sitting on top of it. */}
-      <div className="absolute -left-[165px] top-[54%] z-20 hidden w-44 -translate-y-1/2 -rotate-6 rounded-2xl border border-(--color-border) bg-(--color-surface)/40 px-4 py-3 text-center shadow-xl shadow-primary-950/10 backdrop-blur-md sm:-left-[197px] sm:block sm:w-52">
-        <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-(--color-text-muted)">
+      <div className="absolute -left-[165px] top-[54%] z-20 hidden w-44 -translate-y-1/2 rounded-2xl border border-(--color-border) bg-(--color-surface)/40 px-4 py-3 text-center shadow-xl shadow-primary-950/10 backdrop-blur-md sm:-left-[197px] sm:block sm:w-52">
+        <p className="text-caption text-(--color-text-muted)">
           Caption styles
         </p>
         {/* These presets are designed to sit on top of video footage (mostly light/white text with a heavy stroke or shadow), not on a plain UI surface — giving the preview its own fixed dark backdrop keeps every style readable regardless of the site's light/dark theme, instead of washing out on a light card. */}
@@ -105,10 +104,10 @@ export default function HeroCaptionReel() {
         <p className="mt-1 text-caption font-medium text-primary-500">{preset.label}</p>
       </div>
 
-      <div className="relative aspect-[9/16] overflow-hidden rounded-[2.5rem] border-4 border-neutral-950 bg-neutral-950 shadow-2xl shadow-primary-950/40">
+      <div className="relative aspect-[9/16] overflow-hidden rounded-xl border border-(--color-border-strong) bg-neutral-950">
         <video
           ref={videoRef}
-          className="absolute inset-0 h-full w-full origin-center object-cover animate-phone-zoom-in"
+          className="absolute inset-0 h-full w-full origin-center object-cover"
           src="/videos/hero-phone-demo.mp4"
           autoPlay
           loop
@@ -118,7 +117,6 @@ export default function HeroCaptionReel() {
         />
         <div className="absolute inset-0 bg-black/10" />
 
-        <div className="absolute left-1/2 top-2.5 h-5 w-20 -translate-x-1/2 rounded-full bg-black/70" />
 
         <button
           type="button"

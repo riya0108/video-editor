@@ -1,92 +1,111 @@
 import type { CutoutFrame } from "../captions/person-cutout";
 
 export interface CutoutOverlayPlan {
-  /** Cutout PNG blobs to stage into ffmpeg's VFS, in the same order as `-i` occurrences below. */
+  /** Mask pictures to stage into ffmpeg's file system: one numbered sequence, so a single input however long the clip. */
   inputs: { name: string; data: Blob }[];
-  /** `-loop 1 -i <name>` args for each input above, to append to the command's input args (before the filter_complex). */
   inputArgs: string[];
-  /**
-   * Builds the filter_complex fragment chaining each cutout frame's overlay
-   * on top of `inLabel`, given the ffmpeg input index the first cutout PNG
-   * landed at (i.e. how many `-i`s came before it) and a label allocator.
-   */
-  buildFilters: (
-    firstInputIndex: number,
-    inLabel: string,
-    newLabel: (prefix: "v") => string,
-  ) => { filters: string[]; outLabel: string };
+  /** Appends the filters that cut the subject out of `sourceLabel` (the untouched video) to `filters`; returns the label of the cut-out. */
+  cutOut: (filters: string[], maskInputIndex: number, sourceLabel: string, newLabel: (prefix: "v") => string) => string;
+}
+
+/** For each output mask, which cutout frame is on screen: the last one that started by then. */
+export function maskSequence(times: number[], windowEnd: number): { fps: number; indexes: number[] } {
+  const gaps = times.slice(1).map((t, i) => t - times[i]);
+  // Frames the model failed on are missing, so the smallest gap is the real sampling step.
+  const step = gaps.length > 0 ? Math.max(1 / 60, Math.min(...gaps)) : Math.max(1 / 60, windowEnd);
+  const count = Math.max(1, Math.ceil(windowEnd / step - 1e-6));
+  const indexes: number[] = [];
+  let k = 0;
+  for (let i = 0; i < count; i++) {
+    while (k + 1 < times.length && times[k + 1] <= i * step + step / 100) k++;
+    indexes.push(k);
+  }
+  return { fps: 1 / step, indexes };
+}
+
+/** Per-pixel middle value of three frames' masks: a hole or speck the model gets wrong on one frame disappears, edges stay sharp. */
+export function medianMask(a: Uint8ClampedArray, b: Uint8ClampedArray, c: Uint8ClampedArray): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = Math.max(Math.min(a[i], b[i]), Math.min(Math.max(a[i], b[i]), c[i]));
+  return out;
+}
+
+/** Below this many masks a second, neighbouring frames differ too much for the median to be about the same moment. */
+const MEDIAN_MIN_FPS = 12;
+
+async function readAlpha(blob: Blob): Promise<{ data: Uint8ClampedArray; w: number; h: number }> {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  const data = new Uint8ClampedArray(rgba.length / 4);
+  for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4 + 3];
+  return { data, w: canvas.width, h: canvas.height };
+}
+
+function maskToPng(mask: Uint8ClampedArray, w: number, h: number): Promise<Blob> {
+  const image = new ImageData(w, h);
+  for (let i = 0; i < mask.length; i++) {
+    image.data[i * 4] = image.data[i * 4 + 1] = image.data[i * 4 + 2] = mask[i];
+    image.data[i * 4 + 3] = 255;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext("2d")!.putImageData(image, 0, 0);
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't prepare the cutout."))), "image/png"));
 }
 
 /**
- * Plans the ffmpeg side of "behind a person" captions: each sampled cutout
- * frame becomes its own looped image input, composited on top of the caption
- * text with `overlay=enable='between(t,...)'` so only one is visible at a
- * time — the same enable/between chaining this app already uses for drawtext
- * and timed image overlays, just applied per sampled frame instead of per cue.
+ * Cuts the subject out of the video itself, using only the *shape* of the sampled cutout frames: they are small (at most
+ * 640 px wide), so pasting them in would blur the subject, while a mask scaled up over the original keeps full detail.
  *
- * `timeOffset` should be the trim start when the base video stream was
- * seeked with `-ss` before `-i` (ffmpeg's filtergraph `t` then runs from 0 at
- * the trim point, not the original file's absolute time) — 0 when there's no
- * trim. `windowStart`/`windowEnd` bound the visible timeline in that same
- * (post-offset) time base.
+ * `timeOffset` is the trim start when the video was opened with `-ss` before `-i` (its clock then starts at the trim point),
+ * 0 without a trim. `windowEnd` is the length of the clip on that same clock.
  */
-export function planCutoutOverlay({
+export async function planCutoutOverlay({
   frames,
   timeOffset,
-  windowStart,
   windowEnd,
   targetWidth,
   targetHeight,
-  preserveAlpha = false,
 }: {
   frames: CutoutFrame[];
   timeOffset: number;
-  windowStart: number;
   windowEnd: number;
   targetWidth: number;
   targetHeight: number;
-  /** Only needed when compositing onto a transparent base (the Remove Background tool's video "transparent" export) — see the note at the overlay filter below for why this isn't just always on. */
-  preserveAlpha?: boolean;
-}): CutoutOverlayPlan | null {
-  const relevant = frames
-    .map((f) => ({ ...f, relTime: f.time - timeOffset }))
-    .filter((f) => f.relTime < windowEnd)
-    .sort((a, b) => a.relTime - b.relTime);
+}): Promise<CutoutOverlayPlan | null> {
+  const relevant = frames.filter((f) => f.time - timeOffset < windowEnd).sort((a, b) => a.time - b.time);
   if (relevant.length === 0) return null;
+  const { fps, indexes } = maskSequence(
+    relevant.map((f) => f.time - timeOffset),
+    windowEnd,
+  );
 
-  const inputs = relevant.map((f, i) => ({ name: `cutout_${i}.png`, data: f.blob }));
-  const inputArgs = inputs.flatMap((input) => ["-loop", "1", "-i", input.name]);
+  const masks: Blob[] = [];
+  let previous = await readAlpha(relevant[0].blob);
+  let current = previous;
+  for (let i = 0; i < relevant.length; i++) {
+    const next = i + 1 < relevant.length ? await readAlpha(relevant[i + 1].blob) : current;
+    masks.push(await maskToPng(fps >= MEDIAN_MIN_FPS ? medianMask(previous.data, current.data, next.data) : current.data, current.w, current.h));
+    previous = current;
+    current = next;
+  }
 
   return {
-    inputs,
-    inputArgs,
-    buildFilters: (firstInputIndex, inLabel, newLabel) => {
-      const filters: string[] = [];
-      let current = inLabel;
-      for (let i = 0; i < relevant.length; i++) {
-        const winStart = Math.max(windowStart, relevant[i].relTime);
-        const winEnd = i + 1 < relevant.length ? Math.min(windowEnd, relevant[i + 1].relTime) : windowEnd;
-        if (winEnd <= winStart) continue;
-        const idx = firstInputIndex + i;
-        const scaled = newLabel("v");
-        filters.push(`[${idx}:v]scale=${targetWidth}:${targetHeight}[${scaled}]`);
-        const out = newLabel("v");
-        // `format=auto` is what keeps alpha alive through overlay — its own
-        // default ("yuv420") has no alpha plane at all, so without this a
-        // transparent base layer would flatten to opaque regardless of what
-        // either input carries. But "auto" also costs real per-frame
-        // conversion overhead in this wasm build (measured: turns an export
-        // that finishes in well under a minute into one that takes several
-        // minutes), so it's only worth paying for the one caller that
-        // actually needs alpha to survive — every other overlay stays on the
-        // cheap default.
-        const formatOpt = preserveAlpha ? "format=auto:" : "";
-        filters.push(
-          `[${current}][${scaled}]overlay=x=0:y=0:eof_action=pass:${formatOpt}enable='between(t\\,${winStart.toFixed(2)}\\,${winEnd.toFixed(2)})'[${out}]`,
-        );
-        current = out;
-      }
-      return { filters, outLabel: current };
+    inputs: indexes.map((k, i) => ({ name: `mask_${String(i).padStart(5, "0")}.png`, data: masks[k] })),
+    inputArgs: ["-framerate", fps.toFixed(4), "-i", "mask_%05d.png"],
+    cutOut: (filters, maskInputIndex, sourceLabel, newLabel) => {
+      const mask = newLabel("v");
+      filters.push(`[${maskInputIndex}:v]scale=${targetWidth}:${targetHeight}:flags=bicubic,format=gray[${mask}]`);
+      const out = newLabel("v");
+      filters.push(`[${sourceLabel}][${mask}]alphamerge[${out}]`);
+      return out;
     },
   };
 }

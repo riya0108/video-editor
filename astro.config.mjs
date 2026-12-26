@@ -36,7 +36,11 @@ export default defineConfig({
   // itself via `export const prerender = false`. Everything else is
   // unaffected. Deploying this app now requires a persistent Node process
   // (with yt-dlp + ffmpeg on PATH) rather than pure static hosting.
-  adapter: node({ mode: 'standalone' }),
+  adapter: node({
+    mode: 'standalone',
+    // No route takes a file (uploads go straight to storage), so a huge body is only ever an attempt to exhaust memory.
+    bodySizeLimit: 1024 * 1024,
+  }),
   vite: {
     plugins: [tailwindcss(), crossOriginIsolationHeaders],
     optimizeDeps: {

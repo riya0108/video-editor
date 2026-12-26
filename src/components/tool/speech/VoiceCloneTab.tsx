@@ -239,7 +239,7 @@ export default function VoiceCloneTab() {
           disabled={
             isBusy || !refFile || !refText.trim() || !genText.trim() || refDuration < MIN_REF_SECONDS || transcribing
           }
-          className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Wand2 size={16} />
           {isBusy ? "Cloning voice…" : "Generate in cloned voice"}

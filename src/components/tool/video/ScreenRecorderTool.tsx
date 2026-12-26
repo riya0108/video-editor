@@ -16,7 +16,6 @@ export default function ScreenRecorderTool() {
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [isSupported, setIsSupported] = useState(true);
 
-  const previewRef = useRef<HTMLVideoElement>(null);
   const displayStreamRef = useRef<MediaStream | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
 
@@ -50,10 +49,8 @@ export default function ScreenRecorderTool() {
         }
       }
 
-      if (previewRef.current) previewRef.current.srcObject = displayStream;
-
       const mimeType = pickSupportedMimeType(VIDEO_RECORDER_MIME_CANDIDATES);
-      recorder.start(recordStream, mimeType);
+      recorder.start(recordStream, mimeType, 12_000_000);
 
       displayStream.getVideoTracks()[0].onended = () => {
         recorder.stop();
@@ -111,7 +108,15 @@ export default function ScreenRecorderTool() {
             <p className="text-body-sm">Your screen will appear here once recording starts</p>
           </div>
         ) : (
-          <video ref={previewRef} autoPlay muted playsInline className="max-h-96 w-full" />
+          <video
+            ref={(el) => {
+              if (el && el.srcObject !== displayStreamRef.current) el.srcObject = displayStreamRef.current;
+            }}
+            autoPlay
+            muted
+            playsInline
+            className="max-h-96 w-full"
+          />
         )}
       </div>
 

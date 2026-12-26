@@ -153,14 +153,14 @@ export default function UpscaleMediaTool() {
               <button
                 type="button"
                 onClick={() => setMode("factor")}
-                className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${mode === "factor" ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${mode === "factor" ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
               >
                 By scale factor
               </button>
               <button
                 type="button"
                 onClick={() => setMode("resolution")}
-                className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${mode === "resolution" ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${mode === "resolution" ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
               >
                 By target resolution
               </button>
@@ -225,21 +225,20 @@ export default function UpscaleMediaTool() {
                 <p className="mt-2 text-caption text-(--color-text-muted)">
                   Video is upscaled frame by frame, so it's slower than a simple
                   resize{isLongVideo ? " — this clip is long enough that it may take a while and use a lot of memory; a shorter clip will go faster" : ""}.
-                  There's no GPU shortcut for this in-browser, so speed comes
-                  from processing fewer frames per second.
+                  Fewer frames per second finish sooner.
                 </p>
                 <div className="mt-3 flex items-center gap-1 rounded-md border border-(--color-border) p-1">
                   <button
                     type="button"
                     onClick={() => setVideoQuality("fast")}
-                    className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${videoQuality === "fast" ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                    className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${videoQuality === "fast" ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
                   >
                     Fast (~{FAST_MODE_MAX_FPS}fps)
                   </button>
                   <button
                     type="button"
                     onClick={() => setVideoQuality("full")}
-                    className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${videoQuality === "full" ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                    className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${videoQuality === "full" ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
                   >
                     Every frame
                   </button>
@@ -268,7 +267,7 @@ export default function UpscaleMediaTool() {
             type="button"
             disabled={exportState.isProcessing || !size}
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Sparkles size={16} />
             {exportState.isProcessing ? "Upscaling…" : "Upscale"}

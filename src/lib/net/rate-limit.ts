@@ -43,6 +43,20 @@ export const LIMITS = {
  * X-Forwarded-For entry (the one that proxy appended; earlier entries are whatever the client sent).
  */
 export function clientKey(request: Request, clientAddress: string | undefined): string {
+  return networkOf(rawAddress(request, clientAddress));
+}
+
+/** One IPv6 connection owns a whole /64 and can use a new address per request, so those are counted together. */
+function networkOf(ip: string): string {
+  if (!ip.includes(":") || ip.includes(".")) return ip;
+  const [head, tail] = ip.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const full = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return `${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "").toLowerCase()).join(":")}::`;
+}
+
+function rawAddress(request: Request, clientAddress: string | undefined): string {
   const trust = process.env.TRUST_PROXY;
   if (trust === "cloudflare") {
     const ip = request.headers.get("cf-connecting-ip")?.trim();

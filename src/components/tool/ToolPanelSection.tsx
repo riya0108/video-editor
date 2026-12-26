@@ -21,16 +21,14 @@ export default function ToolPanelSection({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="rounded-xl border border-(--color-border) bg-(--color-surface) p-4 shadow-sm">
+    <div className="rounded-xl border border-(--color-border) bg-(--color-surface) p-4">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 text-left font-semibold"
+        className="flex w-full items-center gap-2.5 text-left text-body-sm font-semibold"
       >
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-primary-100 text-primary-600 dark:bg-primary-900 dark:text-primary-300">
-          <Icon size={15} />
-        </span>
+        <Icon size={16} className="shrink-0 text-(--color-text-muted)" />
         {label}
         <ChevronDown size={16} className={`ml-auto shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>

@@ -15,6 +15,7 @@ import {
 } from "../../../lib/ffmpeg/format";
 import { evenRound } from "../../../lib/geometry";
 import { SOCIAL_PRESET_GROUPS, aspectLabel } from "../../../lib/social-presets";
+import { H264_ARGS, mp4AudioArgs } from "../../../lib/ffmpeg/encode-args";
 
 export default function ResizeVideoTool() {
   const video = useVideoFile();
@@ -46,16 +47,8 @@ export default function ResizeVideoTool() {
           inputName,
           "-vf",
           `scale=w=${w}:h=${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`,
-          "-c:v",
-          "libx264",
-          "-threads",
-          "1",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-c:a",
-          "copy",
+          ...H264_ARGS,
+          ...mp4AudioArgs(ext),
           outputName,
         ],
         outputName,
@@ -199,7 +192,7 @@ export default function ResizeVideoTool() {
               exportState.isProcessing || targetWidth < 2 || targetHeight < 2
             }
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Maximize size={16} />
             {exportState.isProcessing ? "Resizing…" : "Resize video"}

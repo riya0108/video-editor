@@ -23,14 +23,14 @@ import {
 } from "../../../lib/captions/auto-caption";
 import { CAPTION_LANGUAGES } from "../../../lib/captions/languages";
 import {
-  DEFAULT_FILLER_WORDS,
   detectFillerWords,
-  detectSilences,
+  silenceSegments as findSilences,
   buildKeepIntervals,
   type RemovableSegment,
 } from "../../../lib/captions/filler-silence";
 import type { CaptionWord } from "../../../lib/captions/types";
 import { formatTime } from "../../../lib/time";
+import { AAC_ARGS, H264_ARGS } from "../../../lib/ffmpeg/encode-args";
 
 const SILENCE_MIN = 0.3;
 const SILENCE_MAX = 2;
@@ -83,6 +83,7 @@ export default function RemoveFillerWordsTool() {
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
   const [words, setWords] = useState<CaptionWord[] | null>(null);
+  const [audio, setAudio] = useState<Float32Array | null>(null);
   const [fillerSegments, setFillerSegments] = useState<RemovableSegment[]>([]);
   const [silenceSegments, setSilenceSegments] = useState<RemovableSegment[]>(
     [],
@@ -93,13 +94,12 @@ export default function RemoveFillerWordsTool() {
 
   useEffect(() => {
     if (!words) return;
-    setFillerSegments(detectFillerWords(words, DEFAULT_FILLER_WORDS));
+    setFillerSegments(detectFillerWords(words));
   }, [words]);
 
   useEffect(() => {
-    if (!words || video.duration === 0) return;
-    setSilenceSegments(detectSilences(words, video.duration, silenceThreshold));
-  }, [words, video.duration, silenceThreshold]);
+    if (audio) setSilenceSegments(findSilences(audio, silenceThreshold));
+  }, [audio, silenceThreshold]);
 
   const activeSegments = useMemo(
     () => [
@@ -138,6 +138,7 @@ export default function RemoveFillerWordsTool() {
         setAnalyzeError("No speech was detected in this video.");
       } else {
         setWords(result.words);
+        setAudio(result.audio);
       }
     } catch (err) {
       console.error(err);
@@ -189,16 +190,8 @@ export default function RemoveFillerWordsTool() {
           `[${videoLabel}]`,
           "-map",
           `[${audioLabel}]`,
-          "-c:v",
-          "libx264",
-          "-threads",
-          "1",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-c:a",
-          "aac",
+          ...H264_ARGS,
+          ...AAC_ARGS,
           outputName,
         ],
         outputName,
@@ -212,6 +205,7 @@ export default function RemoveFillerWordsTool() {
     exportState.reset();
     video.reset();
     setWords(null);
+    setAudio(null);
     setFillerSegments([]);
     setSilenceSegments([]);
     setAnalyzeError(null);
@@ -300,7 +294,7 @@ export default function RemoveFillerWordsTool() {
                 type="button"
                 disabled={isAnalyzing || video.isMetadataLoading}
                 onClick={analyze}
-                className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Sparkles size={15} />
                 {isAnalyzing ? "Analyzing…" : "Analyze speech"}
@@ -428,7 +422,7 @@ export default function RemoveFillerWordsTool() {
                 activeSegments.filter((s) => s.included).length === 0
               }
               onClick={handleExport}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Wand2 size={16} />
               {exportState.isProcessing ? "Cleaning…" : "Remove selected"}

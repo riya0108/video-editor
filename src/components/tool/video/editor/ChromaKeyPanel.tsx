@@ -40,7 +40,7 @@ export default function ChromaKeyPanel({
           onClick={onTogglePicking}
           className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-caption font-medium transition-colors ${
             picking
-              ? "border-primary-500 bg-primary-500 text-white"
+              ? "border-primary-500 bg-primary-600 text-white"
               : "border-(--color-border) hover:border-(--color-border-strong)"
           }`}
         >
@@ -86,7 +86,7 @@ export default function ChromaKeyPanel({
               onClick={() => onChange({ replace: mode })}
               className={`flex-1 rounded px-3 py-1.5 text-caption font-medium capitalize transition-colors ${
                 state.replace === mode
-                  ? "bg-primary-500 text-white"
+                  ? "bg-primary-600 text-white"
                   : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
               }`}
             >

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Ban, Check } from "lucide-react";
 import { CAPTION_PRESETS, type CaptionPreset } from "../../../../lib/captions/caption-model";
 import { MOTION_PRESETS, type MotionSlot } from "../../../../lib/animation/motion-presets";
+import CaptionDesignTile from "./CaptionDesignTile";
 import { TEXT_FONTS } from "../../../../lib/ffmpeg/fonts";
 
 /**
@@ -99,8 +100,9 @@ function CaptionTile({ preset, active, onPick }: { preset: CaptionPreset; active
 }
 
 export function CaptionTemplates({ activePresetId, hasCaptions, pendingId, onPick }: { activePresetId: string | null; hasCaptions: boolean; pendingId: string | null; onPick: (presetId: string) => void }) {
+  const designed = CAPTION_PRESETS.filter((p) => p.style.design);
   const animated = CAPTION_PRESETS.filter((p) => p.style.animation && p.style.animation !== "none");
-  const plain = CAPTION_PRESETS.filter((p) => !p.style.animation || p.style.animation === "none");
+  const plain = CAPTION_PRESETS.filter((p) => !p.style.design && (!p.style.animation || p.style.animation === "none"));
   const grid = (list: readonly CaptionPreset[]) => (
     <div className="grid grid-cols-2 gap-2">
       {list.map((p) => (
@@ -111,6 +113,14 @@ export function CaptionTemplates({ activePresetId, hasCaptions, pendingId, onPic
   return (
     <div className="flex flex-col gap-4 px-2 pb-2" data-testid="caption-templates">
       {!hasCaptions && <p className="rounded-xl bg-(--color-bg-subtle) px-3 py-2 text-caption text-(--color-text-muted)">Pick a style now — it's applied as soon as captions are generated or imported below.</p>}
+      <div>
+        <h3 className="mb-2 px-1 text-caption font-semibold tracking-wide text-(--color-text-muted) uppercase">Word by word</h3>
+        <div className="grid grid-cols-2 gap-2">
+          {designed.map((p) => (
+            <CaptionDesignTile key={p.id} preset={p} active={(hasCaptions ? activePresetId : pendingId) === p.id} onPick={() => onPick(p.id)} />
+          ))}
+        </div>
+      </div>
       <div>
         <h3 className="mb-2 px-1 text-caption font-semibold tracking-wide text-(--color-text-muted) uppercase">Animated</h3>
         {grid(animated)}

@@ -3,6 +3,7 @@ import { ffmpegEngine, FfmpegRunError, runFfmpeg } from "../ffmpeg/engine";
 import { guessVideoExtension } from "../ffmpeg/format";
 import { waitForSeek } from "../captions/person-cutout";
 import { preloadSuperResolutionModel, upscaleImageSource, SR_SCALE, type UpscaleProgress } from "./real-esrgan";
+import { H264_ARGS, mp4AudioArgs } from "../ffmpeg/encode-args";
 
 function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -277,16 +278,8 @@ export async function upscaleVideoFile(
       "1:a?",
       "-vf",
       `scale=${targetW}:${targetH}:flags=lanczos`,
-      "-c:v",
-      "libx264",
-      "-threads",
-      "1",
-      "-preset",
-      "ultrafast",
-      "-crf",
-      "20",
-      "-c:a",
-      "copy",
+      ...H264_ARGS,
+      ...mp4AudioArgs(ext),
       "-shortest",
       "output.mp4",
     ]);

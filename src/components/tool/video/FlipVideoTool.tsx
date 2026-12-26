@@ -15,6 +15,7 @@ import {
   stripExtension,
 } from "../../../lib/ffmpeg/format";
 import { applyResizeCanvas, DEFAULT_RESIZE_SETTINGS, type ResizeCanvasSettings } from "../../../lib/ffmpeg/resize-canvas-filter";
+import { AAC_ARGS, H264_ARGS, mp4AudioArgs } from "../../../lib/ffmpeg/encode-args";
 
 export default function FlipVideoTool() {
   const video = useVideoFile();
@@ -73,16 +74,8 @@ export default function FlipVideoTool() {
           "1",
           "-filter_complex_threads",
           "1",
-          "-c:v",
-          "libx264",
-          "-threads",
-          "1",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-c:a",
-          resize.enabled ? "aac" : "copy",
+          ...H264_ARGS,
+          ...(resize.enabled ? AAC_ARGS : mp4AudioArgs(ext)),
           outputName,
         ],
         outputName,
@@ -139,7 +132,7 @@ export default function FlipVideoTool() {
                 onClick={() => setFlipH((v) => !v)}
                 className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-body-sm font-semibold transition-colors ${
                   flipH
-                    ? "border-primary-500 bg-primary-500 text-white"
+                    ? "border-primary-500 bg-primary-600 text-white"
                     : "border-(--color-border) hover:border-(--color-border-strong) hover:bg-(--color-bg-subtle)"
                 }`}
               >
@@ -151,7 +144,7 @@ export default function FlipVideoTool() {
                 onClick={() => setFlipV((v) => !v)}
                 className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-body-sm font-semibold transition-colors ${
                   flipV
-                    ? "border-primary-500 bg-primary-500 text-white"
+                    ? "border-primary-500 bg-primary-600 text-white"
                     : "border-(--color-border) hover:border-(--color-border-strong) hover:bg-(--color-bg-subtle)"
                 }`}
               >
@@ -175,7 +168,7 @@ export default function FlipVideoTool() {
             type="button"
             disabled={exportState.isProcessing || (!flipH && !flipV && !resize.enabled)}
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <FlipHorizontal size={16} />
             {exportState.isProcessing ? "Flipping…" : "Flip video"}

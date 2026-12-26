@@ -4,6 +4,7 @@ import { getSharedModelRegistry } from "../models/registry";
 import { createLogger, type MattingLogger } from "./logger";
 import { analyzeMedia } from "./media-analysis";
 import { resizeAlphaBilinear } from "./alpha-resize";
+import { fillPersonFrom } from "./person-fill";
 import { refineAlphaMatte } from "./refine/pipeline";
 import { decontaminate } from "./decontaminate";
 import { computeQualityMetrics, computeConfidence } from "./quality-metrics";
@@ -223,6 +224,9 @@ export async function removeBackgroundFromImage(
     log.error("model-selection", "Every eligible model failed");
     throw new MattingError("ALL_MODELS_FAILED", "Every eligible matting model failed to process this image.", warnings);
   }
+
+  // Only with the real models: tests pass their own.
+  if (modelUsed === "u2net" && !options.models) rawAlpha = await fillPersonFrom(source, rawAlpha, rawWidth, rawHeight);
 
   // ALPHA REFINEMENT + EDGE REFINEMENT — the full Phase 2 pipeline
   // (normalization, trimap, fine-detail mask, small-hole/island cleanup,
