@@ -290,20 +290,8 @@ export default function RemoveBackgroundTool() {
     setPicking(false);
   };
 
-  // "transparent" export for video is only offered in green-screen mode.
-  // The AI-cutout path needs its overlay chain to actually carry alpha
-  // (format=auto, see person-cutout-filter.ts), and combined with a
-  // lossless qtrle encode that reliably hangs indefinitely in this app's
-  // ffmpeg-wasm build on real (non-trivial) clips — confirmed by testing, a
-  // genuine environment limitation rather than something more tuning fixes.
-  // Green-screen mode's transparent export doesn't touch that chain at all
-  // and is fast and reliable.
   const availableReplaceModes: BgReplaceMode[] =
-    kind === "image"
-      ? ["transparent", "color", "gradient", "blur", "image"]
-      : mode === "chroma"
-        ? ["transparent", "color", "gradient", "blur", "image", "video"]
-        : ["color", "gradient", "blur", "image", "video"];
+    kind === "image" ? ["transparent", "color", "gradient", "blur", "image"] : ["transparent", "color", "gradient", "blur", "image", "video"];
 
   const trimmedDuration = Math.max(0, trimEnd - trimStart);
   const canDetectSubject = kind === "video" && width > 0 && trimmedDuration > 0;
@@ -525,7 +513,7 @@ export default function RemoveBackgroundTool() {
               <button
                 type="button"
                 onClick={() => setMode("chroma")}
-                className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${mode === "chroma" ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${mode === "chroma" ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
               >
                 I have a green screen
               </button>
@@ -538,7 +526,7 @@ export default function RemoveBackgroundTool() {
                   // from green-screen mode can't sneak through to export.
                   if (kind === "video" && replace.mode === "transparent") setReplace((r) => ({ ...r, mode: "blur" }));
                 }}
-                className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${mode === "ai" ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                className={`flex-1 rounded px-3 py-1.5 text-caption font-medium transition-colors ${mode === "ai" ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
               >
                 No green screen (AI)
               </button>
@@ -571,7 +559,7 @@ export default function RemoveBackgroundTool() {
                   <button
                     type="button"
                     onClick={() => setPicking((p) => !p)}
-                    className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-caption font-medium transition-colors ${picking ? "border-primary-500 bg-primary-500 text-white" : "border-(--color-border) hover:border-(--color-border-strong)"}`}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-caption font-medium transition-colors ${picking ? "border-primary-500 bg-primary-600 text-white" : "border-(--color-border) hover:border-(--color-border-strong)"}`}
                   >
                     <Pipette size={13} />
                     {picking ? "Click the preview…" : "Pick from preview"}
@@ -644,11 +632,8 @@ export default function RemoveBackgroundTool() {
                       <p className="text-caption text-success-600">Subject detected — preview updated below.</p>
                     )}
                     <p className="text-caption text-(--color-text-muted)">
-                      Video is sampled at a reduced frame rate for detection, so it works best on mostly-static or talking-head
-                      clips. For fast motion, green-screen mode still gives the cleanest per-frame edges.
-                    </p>
-                    <p className="text-caption text-(--color-text-muted)">
-                      Transparent (real alpha) export isn't available in AI mode — switch to "I have a green screen" for that.
+                      The subject is found on every frame of clips up to 20 seconds, so this can take a few minutes. On longer clips
+                      one result covers a few frames, so fast movement can show at the edges.
                     </p>
                   </>
                 ) : (
@@ -769,7 +754,7 @@ export default function RemoveBackgroundTool() {
                         key={f}
                         type="button"
                         onClick={() => setImageFormat(f)}
-                        className={`flex-1 rounded px-2 py-1 text-caption font-medium transition-colors ${imageFormat === f ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                        className={`flex-1 rounded px-2 py-1 text-caption font-medium transition-colors ${imageFormat === f ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
                       >
                         {IMAGE_FORMAT_LABELS[f]}
                       </button>
@@ -824,7 +809,7 @@ export default function RemoveBackgroundTool() {
               type="button"
               disabled={!canExport}
               onClick={handleExport}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Layers size={16} />
               {exportState.isProcessing || aiMatte.isProcessing

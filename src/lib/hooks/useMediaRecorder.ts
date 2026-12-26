@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { finishRecording } from "../media/finish-recording";
 
 export type RecorderState = "idle" | "recording" | "paused" | "stopped";
 
@@ -28,18 +29,20 @@ export function useMediaRecorder() {
     }
   };
 
-  const start = useCallback((stream: MediaStream, mimeType: string) => {
+  const start = useCallback((stream: MediaStream, mimeType: string, videoBitsPerSecond?: number) => {
     setError(null);
     setResult(null);
     chunksRef.current = [];
 
-    const recorder = new MediaRecorder(stream, { mimeType });
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond, audioBitsPerSecond: 192_000 });
     recorder.ondataavailable = (e) => {
       if (e.data.size > 0) chunksRef.current.push(e.data);
     };
     recorder.onerror = () => setError("Recording stopped unexpectedly.");
-    recorder.onstop = () => {
-      const blob = new Blob(chunksRef.current, { type: mimeType });
+    recorder.onstop = async () => {
+      const blob = await finishRecording(new Blob(chunksRef.current, { type: mimeType }));
+      // Discarded while it was being finished.
+      if (recorderRef.current !== recorder) return;
       setResult({ blob, url: URL.createObjectURL(blob) });
     };
 

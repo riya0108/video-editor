@@ -1,3 +1,4 @@
+import type { TextRun } from "../captions/caption-designs";
 import type { BlendMode, ShapeSpec } from "../timeline/visual";
 import { imageSourceSize } from "./frame-provider";
 import { multiply, scale as scaleMatrix, type Matrix2D, type Rect } from "./matrix";
@@ -595,6 +596,7 @@ function clearShadow(ctx: Ctx2D) {
  */
 function drawText(ctx: Ctx2D, layer: ResolvedLayer, m: Matrix2D) {
   if (layer.content.type !== "text") return;
+  if (layer.content.runs) return drawTextRuns(ctx, layer.content.runs, m);
   const { layout, style } = layer.content;
 
   if (style.background && style.backgroundOpacity > 0) {
@@ -626,6 +628,78 @@ function drawText(ctx: Ctx2D, layer: ResolvedLayer, m: Matrix2D) {
   ctx.fillStyle = style.color;
   drawLines(ctx, layer, "fill");
   clearShadow(ctx);
+}
+
+/**
+ * Individually placed words (caption designs, lib/captions/caption-designs.ts), in content space. Three passes — tags,
+ * outlines, letters — so one word's outline or tag never covers the letters of its neighbour. Exactly one pass casts a
+ * word's shadow.
+ */
+export function drawTextRuns(ctx: Ctx2D, runs: readonly TextRun[], m: Matrix2D) {
+  const base = ctx.globalAlpha;
+  const place = (r: TextRun, paint: () => void) => {
+    if (r.opacity <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = base * Math.min(1, r.opacity);
+    if (r.dy) ctx.translate(0, r.dy);
+    if (r.scaleX !== undefined && r.scaleX !== 1) {
+      ctx.translate(r.originX ?? 0, 0);
+      ctx.scale(r.scaleX, 1);
+      ctx.translate(-(r.originX ?? 0), 0);
+    }
+    ctx.font = cssFont(r.style);
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    paint();
+    ctx.restore();
+  };
+  const castShadow = (r: TextRun) => {
+    if (r.shadow) applyShadow(ctx, { shadow: true, shadowColor: r.shadow.color, shadowBlur: r.shadow.blur, shadowOffsetX: r.shadow.dx, shadowOffsetY: r.shadow.dy }, m);
+  };
+  for (const r of runs) {
+    const b = r.box;
+    if (!b) continue;
+    place(r, () => {
+      if (b.shadow > 0) {
+        ctx.fillStyle = "#0b0b0c";
+        ctx.fillRect(b.x + b.shadow, b.y + b.shadow, b.width, b.height);
+      }
+      ctx.fillStyle = b.color;
+      ctx.fillRect(b.x, b.y, b.width, b.height);
+    });
+  }
+  for (const r of runs) {
+    const s = r.stroke;
+    if (!s || s.width <= 0) continue;
+    place(r, () => {
+      castShadow(r);
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.width * 2;
+      drawRun(ctx, r.text, r.x, r.y, r.style.letterSpacing, "stroke");
+    });
+  }
+  const pxScale = matrixPixelScale(m);
+  for (const r of runs) {
+    place(r, () => {
+      ctx.fillStyle = r.color;
+      const blurPx = (r.blur ?? 0) * pxScale;
+      if (blurPx < 0.4) {
+        if (!r.stroke) castShadow(r);
+        return drawRun(ctx, r.text, r.x, r.y, r.style.letterSpacing, "fill");
+      }
+      // Blurred letters are the shadow of a letter drawn far outside the canvas: works in every browser (ctx.filter doesn't).
+      const away = ctx.canvas.width * 2 + 1000;
+      const t = ctx.getTransform();
+      ctx.setTransform(t.a, t.b, t.c, t.d, t.e - away, t.f);
+      ctx.shadowColor = r.color;
+      ctx.shadowBlur = blurPx * 2;
+      ctx.shadowOffsetX = away;
+      ctx.shadowOffsetY = 0;
+      drawRun(ctx, r.text, r.x, r.y, r.style.letterSpacing, "fill");
+    });
+  }
 }
 
 /** Regular polygon inscribed in the box's ellipse, first vertex at the top. */

@@ -1,6 +1,6 @@
 import { CAPTION_ANIMATIONS } from "../../../../lib/captions/caption-animation";
 import { useState } from "react";
-import { Captions, Download, Loader2, Merge, Scissors, Sparkles, Trash2, Upload } from "lucide-react";
+import { Captions, Download, Loader2, Merge, PersonStanding, Scissors, Sparkles, Trash2, Upload } from "lucide-react";
 import type { TimelineModel } from "../../../../lib/timeline/model";
 import { clipTimelineEnd, type Clip } from "../../../../lib/timeline/clip";
 import { formatTimecode } from "../../../../lib/timeline/time-model";
@@ -8,6 +8,7 @@ import { CAPTION_PRESETS, normalizeCaptionTrackSettings, type CaptionStyleSettin
 import { CAPTION_LANGUAGES } from "../../../../lib/captions/languages";
 import { CAPTION_MODELS, type CaptionModelTier, type CaptionProgress } from "../../../../lib/captions/auto-caption";
 import { FONT_FACES } from "../../../../lib/text/font-registry";
+import { DEFAULT_BACKDROP_Y, getCaptionDesign, pageRanges, pickKeyWord } from "../../../../lib/captions/caption-designs";
 import { NumberField } from "./TransformPanel";
 
 /**
@@ -40,6 +41,12 @@ export interface CaptionsPanelProps {
   onDelete: (clipId: string) => void;
   onSplit: (clipId: string) => void;
   onMerge: (clipId: string) => void;
+  /** Key word of a caption design: word index, -1 = none, null = automatic. */
+  onEmphasis: (clipId: string, index: number | null) => void;
+  /** Cutting the person out so a design's big word can go behind them. */
+  cutout: { busy: { done: number; total: number; modelFraction?: number; etaSec?: number } | null; error: string | null; needed: number; made: boolean };
+  onCutout: (trackId: string) => void;
+  onCancelCutout: () => void;
 }
 
 const sel = "rounded border border-(--color-border) bg-(--color-surface) px-1.5 py-1";
@@ -53,6 +60,7 @@ export default function CaptionsPanel(p: CaptionsPanelProps) {
   const track = trackId ? timeline.tracks[trackId] : null;
   const settings = track ? (track.caption ?? normalizeCaptionTrackSettings({})) : null;
   const s = settings?.style;
+  const design = getCaptionDesign(s?.design);
   const [gen, setGen] = useState<GenerateOptions>({ language: "", tier: "fast", profile: "subtitle", scope: "timeline", replace: false });
   const clips: Clip[] = track ? track.clipIds.map((id) => timeline.clips[id]) : [];
   const speakers = [...new Set(clips.map((c) => (c.content as { speaker?: string }).speaker).filter((x): x is string => !!x))];
@@ -155,6 +163,7 @@ export default function CaptionsPanel(p: CaptionsPanelProps) {
                 ))}
               </select>
             </label>
+            {!design && (
             <label className="flex items-center justify-between gap-2">
               <span className="text-(--color-text-muted)">Animation</span>
               <select aria-label="Caption animation" value={s.animation ?? "none"} disabled={track.locked} onChange={(e) => p.onStyle(trackId, { animation: e.target.value })} className={sel}>
@@ -166,6 +175,8 @@ export default function CaptionsPanel(p: CaptionsPanelProps) {
                 ))}
               </select>
             </label>
+            )}
+            {design?.backdrop && <BehindPerson p={p} trackId={trackId} locked={track.locked} what={design.backdrop} />}
             <div className="grid grid-cols-2 gap-2">
               <label className="col-span-2 flex items-center justify-between gap-2">
                 <span className="text-(--color-text-muted)">Font</span>
@@ -180,9 +191,16 @@ export default function CaptionsPanel(p: CaptionsPanelProps) {
               <NumberField label="Size" value={s.fontSize} min={8} max={400} precision={0} suffix="px" disabled={track.locked} onScrub={() => {}} onCommit={(n) => p.onStyle(trackId, { fontSize: n })} />
               <NumberField label="Weight" value={s.fontWeight} min={100} max={900} step={100} precision={0} disabled={track.locked} onScrub={() => {}} onCommit={(n) => p.onStyle(trackId, { fontWeight: n })} />
               <ColorRow label="Text color" value={s.color} disabled={track.locked} onChange={(v) => p.onStyle(trackId, { color: v })} />
+              {design?.id !== "stack" && (
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={s.uppercase} disabled={track.locked} onChange={(e) => p.onStyle(trackId, { uppercase: e.target.checked })} /> UPPERCASE
               </label>
+              )}
+              {design?.colors.background && <ColorRow label={design.colors.background} value={s.backgroundColor} disabled={track.locked} onChange={(v) => p.onStyle(trackId, { backgroundColor: v })} />}
+              {design?.colors.highlight && <ColorRow label={design.colors.highlight} value={s.highlightColor ?? "#ffffff"} disabled={track.locked} onChange={(v) => p.onStyle(trackId, { highlightColor: v })} />}
+              {design?.colors.highlight2 && <ColorRow label={design.colors.highlight2} value={s.highlightColor2 ?? s.highlightColor ?? "#ffffff"} disabled={track.locked} onChange={(v) => p.onStyle(trackId, { highlightColor2: v })} />}
+              {!design && (
+              <>
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" aria-label="Caption stroke" checked={s.stroke} disabled={track.locked} onChange={(e) => p.onStyle(trackId, { stroke: e.target.checked })} /> Stroke
               </label>
@@ -197,7 +215,19 @@ export default function CaptionsPanel(p: CaptionsPanelProps) {
                 <input type="color" aria-label="Background color" value={s.backgroundColor.slice(0, 7)} disabled={track.locked || !s.background} onChange={(e) => p.onStyle(trackId, { backgroundColor: e.target.value })} />
                 <NumberField label="Opacity" value={s.backgroundOpacity * 100} min={0} max={100} precision={0} suffix="%" disabled={track.locked || !s.background} onScrub={() => {}} onCommit={(n) => p.onStyle(trackId, { backgroundOpacity: n / 100 })} />
               </span>
+              </>
+              )}
             </div>
+            {design?.backdrop && (
+              <div className="grid grid-cols-2 items-end gap-2">
+                <NumberField label={design.backdrop === "word" ? "Big word height" : "Number height"} value={(s.backdropY ?? DEFAULT_BACKDROP_Y) * 100} min={0} max={100} precision={0} suffix="%" disabled={track.locked} onScrub={() => {}} onCommit={(n) => p.onStyle(trackId, { backdropY: n / 100 })} />
+                {design.backdrop === "word" && (
+                  <label className="flex items-center gap-1.5 pb-1.5" title="Turn this on when the word is hard to see against the background">
+                    <input type="checkbox" checked={s.backdropSolid ?? false} disabled={track.locked} onChange={(e) => p.onStyle(trackId, { backdropSolid: e.target.checked })} /> Solid color
+                  </label>
+                )}
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2">
               <span className="text-(--color-text-muted)">Alignment</span>
               <span className="flex gap-1" role="group" aria-label="Caption alignment">
@@ -305,6 +335,7 @@ export default function CaptionsPanel(p: CaptionsPanelProps) {
                       }}
                       className="w-full resize-y rounded border border-(--color-border) bg-(--color-surface) px-1.5 py-1"
                     />
+                    {design && design.keyWord !== "none" && <KeyWordPicker index={i} text={content.text ?? ""} words={content.words as { text: string }[] | undefined} emphasis={(c.content as { emphasis?: number }).emphasis} design={design} locked={track.locked} onPick={(n) => p.onEmphasis(c.id, n)} />}
                     {content.words && <span className="text-[10px] text-(--color-text-faint)">{content.words.length} timed words</span>}
                   </li>
                 );
@@ -315,6 +346,65 @@ export default function CaptionsPanel(p: CaptionsPanelProps) {
       )}
       {!track && <p className="text-(--color-text-muted)">No captions yet. Generate them from the timeline's audio, or import an SRT/VTT file.</p>}
     </section>
+  );
+}
+
+/** The caption's words as buttons: click one to make it the big word, click it again for none. */
+function KeyWordPicker({ index, text, words, emphasis, design, locked, onPick }: { index: number; text: string; words?: { text: string }[]; emphasis?: number; design: NonNullable<ReturnType<typeof getCaptionDesign>>; locked: boolean; onPick: (index: number | null) => void }) {
+  const timed = words?.map((w) => w.text.trim()).filter(Boolean);
+  const tokens = timed?.length ? timed : text.split(/\s+/).filter(Boolean);
+  // Automatic picks, one per screenful — shown so it's clear what the design will do.
+  const auto = new Set(pageRanges(tokens, design.pageWords).flatMap(([a, b]) => { const k = pickKeyWord(tokens.slice(a, b), design.keyWord); return k < 0 ? [] : [a + k]; }));
+  const isKey = (i: number) => (emphasis === undefined ? auto.has(i) : emphasis === i);
+  return (
+    <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Big word of caption ${index + 1}`}>
+      <span className="text-[10px] text-(--color-text-faint)">Big word</span>
+      {tokens.map((w, i) => (
+        <button key={i} type="button" disabled={locked} aria-pressed={isKey(i)} onClick={() => onPick(isKey(i) ? -1 : i)} className={`rounded px-1.5 py-0.5 text-[11px] ${isKey(i) ? "bg-primary-600 text-white" : "bg-(--color-bg-subtle) hover:text-(--color-text)"}`}>
+          {w}
+        </button>
+      ))}
+      {emphasis !== undefined && (
+        <button type="button" disabled={locked} onClick={() => onPick(null)} className="text-[10px] text-(--color-text-muted) underline">
+          Automatic
+        </button>
+      )}
+    </div>
+  );
+}
+
+function BehindPerson({ p, trackId, locked, what }: { p: CaptionsPanelProps; trackId: string; locked: boolean; what: "word" | "number" }) {
+  const { busy, error, needed, made } = p.cutout;
+  const thing = what === "word" ? "big word" : "big number";
+  const fraction = busy ? (busy.modelFraction !== undefined && busy.done === 0 ? busy.modelFraction : busy.total ? busy.done / busy.total : 0) : 0;
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg bg-(--color-bg-subtle) p-2" data-testid="caption-behind">
+      {busy ? (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5" role="status">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Finding the person… {Math.round(fraction * 100)}%{busy.etaSec !== undefined ? `, about ${busy.etaSec < 90 ? `${Math.max(1, Math.round(busy.etaSec))} s` : `${Math.round(busy.etaSec / 60)} min`} left` : ""}
+            </span>
+            <button type="button" className={btn} onClick={p.onCancelCutout}>
+              Cancel
+            </button>
+          </div>
+          <div className="h-1 overflow-hidden rounded bg-(--color-border)">
+            <div className="h-full bg-primary-500" style={{ width: `${fraction * 100}%` }} />
+          </div>
+        </>
+      ) : needed > 0 ? (
+        <>
+          <button type="button" disabled={locked} onClick={() => p.onCutout(trackId)} className="btn btn-primary justify-center gap-1.5 px-3 py-1.5 text-caption">
+            <PersonStanding className="h-3.5 w-3.5" /> Put the {thing} behind the person
+          </button>
+          <span className="text-[11px] text-(--color-text-muted)">Until then it sits in front of the picture. This runs on your device and can take a few minutes for longer clips.</span>
+        </>
+      ) : (
+        <span className="text-(--color-text-muted)">{made ? `The ${thing} is behind the person.` : `Add a video under these captions to put the ${thing} behind the person.`}</span>
+      )}
+      {error && <span role="alert" className="text-red-500">{error}</span>}
+    </div>
   );
 }
 

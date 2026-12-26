@@ -58,7 +58,9 @@ export class PreviewRenderer {
     const pixels = new Map<string, LayerPixels>();
     for (const layer of resolved.layers) {
       const px: LayerPixels = {};
-      if (layer.content.type === "media") {
+      if (layer.content.type === "media" && layer.derivedFrom) {
+        px.image = pixels.get(layer.derivedFrom)?.image; // the person drawn again over a caption's big word: same frame as its clip, already fetched
+      } else if (layer.content.type === "media") {
         px.image = this.provider.peekFrame({ sourceId: layer.content.sourceId, sourceFrame: layer.content.sourceFrame, slotKey: layer.clipId }) ?? undefined;
       } else if (layer.content.type === "svg") {
         const { width: rw, height: rh } = svgRasterSizeFor(layer, renderScale, "preview");

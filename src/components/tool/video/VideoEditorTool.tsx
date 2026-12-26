@@ -1022,7 +1022,7 @@ export default function VideoEditorTool() {
                     }}
                     className={`block w-full rounded-md px-2 py-1.5 text-left text-caption transition-colors ${
                       i === history.cursor
-                        ? "bg-primary-500 text-white"
+                        ? "bg-primary-600 text-white"
                         : "text-(--color-text) hover:bg-(--color-bg-subtle)"
                     }`}
                   >
@@ -1078,7 +1078,7 @@ export default function VideoEditorTool() {
                     aria-pressed={activePanel === item.id}
                     className={`relative flex flex-1 flex-col items-center gap-1 rounded-md px-1 py-2 text-center transition-colors ${
                       activePanel === item.id
-                        ? "bg-primary-500 text-white shadow-sm"
+                        ? "bg-primary-600 text-white shadow-sm"
                         : "text-(--color-text-muted) hover:bg-(--color-surface) hover:text-(--color-text)"
                     }`}
                   >
@@ -1471,7 +1471,7 @@ export default function VideoEditorTool() {
                             }
                             className={`rounded-full border px-3 py-1 text-caption font-medium transition-colors ${
                               doc.background.presetId === p.id
-                                ? "border-primary-500 bg-primary-500 text-white"
+                                ? "border-primary-500 bg-primary-600 text-white"
                                 : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong)"
                             }`}
                           >
@@ -1494,7 +1494,7 @@ export default function VideoEditorTool() {
                       }
                       className={`rounded-full border px-3 py-1 text-caption font-medium transition-colors ${
                         doc.background.presetId === "custom"
-                          ? "border-primary-500 bg-primary-500 text-white"
+                          ? "border-primary-500 bg-primary-600 text-white"
                           : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong)"
                       }`}
                     >
@@ -1564,7 +1564,7 @@ export default function VideoEditorTool() {
                           }
                           className={`flex-1 rounded px-2 py-1.5 text-caption font-medium transition-colors ${
                             doc.background.fillMode === m.id
-                              ? "bg-primary-500 text-white"
+                              ? "bg-primary-600 text-white"
                               : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                           }`}
                         >
@@ -1701,7 +1701,7 @@ export default function VideoEditorTool() {
                               "Text",
                             )
                           }
-                          className={`rounded px-3 py-1 text-caption font-medium capitalize transition-colors ${isAtPositionPreset(doc.text.x, doc.text.y, p) ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                          className={`rounded px-3 py-1 text-caption font-medium capitalize transition-colors ${isAtPositionPreset(doc.text.x, doc.text.y, p) ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
                         >
                           {p}
                         </button>
@@ -1991,7 +1991,7 @@ export default function VideoEditorTool() {
                             "Music",
                           )
                         }
-                        className={`rounded px-3 py-1 text-caption font-medium transition-colors ${doc.music.mode === "mix" ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                        className={`rounded px-3 py-1 text-caption font-medium transition-colors ${doc.music.mode === "mix" ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
                       >
                         Mix with original
                       </button>
@@ -2004,7 +2004,7 @@ export default function VideoEditorTool() {
                             "Music",
                           )
                         }
-                        className={`rounded px-3 py-1 text-caption font-medium transition-colors ${doc.music.mode === "replace" ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                        className={`rounded px-3 py-1 text-caption font-medium transition-colors ${doc.music.mode === "replace" ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
                       >
                         Replace original
                       </button>
@@ -2101,7 +2101,7 @@ export default function VideoEditorTool() {
                           onClick={() =>
                             patch("dub", (s) => ({ ...s, mode: m.id }), "Dub")
                           }
-                          className={`flex-1 rounded px-2 py-1.5 text-caption font-medium transition-colors ${doc.dub.mode === m.id ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                          className={`flex-1 rounded px-2 py-1.5 text-caption font-medium transition-colors ${doc.dub.mode === m.id ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
                         >
                           {m.label}
                         </button>
@@ -2183,7 +2183,7 @@ export default function VideoEditorTool() {
                             "Clips",
                           )
                         }
-                        className={`rounded px-3 py-1 text-caption font-medium transition-colors ${doc.extraClip.position === "before" ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                        className={`rounded px-3 py-1 text-caption font-medium transition-colors ${doc.extraClip.position === "before" ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
                       >
                         Play before (intro)
                       </button>
@@ -2196,7 +2196,7 @@ export default function VideoEditorTool() {
                             "Clips",
                           )
                         }
-                        className={`rounded px-3 py-1 text-caption font-medium transition-colors ${doc.extraClip.position === "after" ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
+                        className={`rounded px-3 py-1 text-caption font-medium transition-colors ${doc.extraClip.position === "after" ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"}`}
                       >
                         Play after (outro)
                       </button>
@@ -2343,7 +2343,7 @@ export default function VideoEditorTool() {
                     aria-pressed={previewAspectId === a.id}
                     className={`rounded-full border px-3 py-1 text-caption font-medium transition-colors ${
                       previewAspectId === a.id
-                        ? "border-primary-500 bg-primary-500 text-white"
+                        ? "border-primary-500 bg-primary-600 text-white"
                         : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong)"
                     }`}
                   >
@@ -2744,7 +2744,7 @@ export default function VideoEditorTool() {
                 !!video.metadataError
               }
               onClick={handleExport}
-              className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download size={16} />
               {exportState.isProcessing

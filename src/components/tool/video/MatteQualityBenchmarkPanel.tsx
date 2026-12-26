@@ -240,7 +240,7 @@ export default function MatteQualityBenchmarkPanel() {
               type="button"
               disabled={isRunning}
               onClick={runBenchmark}
-              className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isRunning ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}
               {isRunning ? "Running…" : "Run benchmark"}

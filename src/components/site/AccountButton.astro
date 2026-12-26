@@ -13,18 +13,18 @@ const icon = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke
       <a
         href="/account"
         data-account-button
-        class="flex h-9 items-center gap-2 rounded-full border border-(--color-border-strong) px-3 text-body-sm font-semibold transition-colors hover:bg-(--color-bg-subtle) in-data-signed-in:pl-1"
+        class="flex h-9 items-center gap-2 rounded-md border border-(--color-border-strong) px-3 text-body-sm font-semibold transition-colors hover:bg-(--color-bg-subtle) in-data-signed-in:pl-1.5"
       >
         <svg {...icon} class="in-data-signed-in:hidden"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
         <span class="in-data-signed-in:hidden">Sign in</span>
-        <span data-account-initial aria-hidden="true" class="hidden h-7 w-7 place-items-center rounded-full bg-primary-500 text-caption font-bold text-white in-data-signed-in:grid" />
+        <span data-account-initial aria-hidden="true" class="hidden h-6 w-6 place-items-center rounded-[4px] bg-primary-600 text-caption font-bold text-white in-data-signed-in:grid" />
         <span class="hidden in-data-signed-in:inline">Account</span>
       </a>
       <div
         id="account-menu"
         data-account-menu
         hidden
-        class="absolute right-0 top-full z-50 mt-2 w-72 rounded-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-16 max-sm:w-auto border border-(--color-border) bg-(--color-surface) p-2 text-body-sm shadow-xl"
+        class="absolute right-0 top-full z-50 mt-2 w-72 rounded-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-14 max-sm:w-auto border border-(--color-border) bg-(--color-surface) p-2 text-body-sm shadow-xl"
       >
         <div class="px-3 py-2">
           <p data-account-name class="truncate font-semibold" />

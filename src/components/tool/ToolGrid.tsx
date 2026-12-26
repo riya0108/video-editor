@@ -54,9 +54,9 @@ export default function ToolGrid({
               key={c}
               type="button"
               onClick={() => setCategory(c)}
-              className={`rounded-full border px-4 py-1.5 text-body-sm font-medium transition-colors ${
+              className={`rounded-md border px-3.5 py-1.5 text-body-sm font-medium transition-colors ${
                 category === c
-                  ? "border-primary-500 bg-primary-500 text-white"
+                  ? "border-(--color-text) bg-(--color-text) text-(--color-bg)"
                   : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong) hover:text-(--color-text)"
               }`}
             >
@@ -88,11 +88,27 @@ export default function ToolGrid({
           No tools match &ldquo;{query}&rdquo;. Try another search.
         </p>
       ) : (
-        <ul className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((tool) => (
-            <ToolCard key={`${tool.category}-${tool.slug}`} tool={tool} />
-          ))}
-        </ul>
+        <div className="mt-8 flex flex-col gap-10">
+          {(["video", "audio", "speech"] as const).map((c) => {
+            const list = filtered.filter((t) => t.category === c);
+            if (!list.length) return null;
+            return (
+              <section key={c} aria-label={categoryMeta[c].label}>
+                <h2 className="mb-3 text-body font-semibold">{categoryMeta[c].label}</h2>
+                <ul className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-(--color-border) bg-(--color-border) sm:grid-cols-2 lg:grid-cols-3">
+                  {list.map((tool) => (
+                    <ToolCard key={tool.slug} tool={tool} />
+                  ))}
+                  {/* Fills the last row so the hairline grid has no dark hole. */}
+                  {Array.from({ length: (3 - (list.length % 3)) % 3 }, (_, i) => (
+                    <li key={i} aria-hidden="true" className="hidden bg-(--color-surface) lg:block" />
+                  ))}
+                  {list.length % 2 === 1 && <li aria-hidden="true" className="hidden bg-(--color-surface) sm:max-lg:block" />}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
       )}
     </div>
   );
@@ -100,38 +116,17 @@ export default function ToolGrid({
 
 function ToolCard({ tool }: { tool: ToolDefinition }) {
   const Icon = getIcon(tool.icon);
-  const accent = categoryMeta[tool.category].accent;
-
   return (
-    <li>
-      <a
-        href={getToolPath(tool)}
-        className="group flex h-full flex-col gap-3 rounded-xl border border-(--color-border) bg-(--color-surface) p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-(--color-border-strong) hover:shadow-lg"
-      >
-        <div className="flex items-start justify-between">
-          <span
-            className={`grid h-10 w-10 place-items-center rounded-lg ${
-              accent === "primary"
-                ? "bg-primary-100 text-primary-600 dark:bg-primary-900 dark:text-primary-300"
-                : accent === "accent"
-                  ? "bg-accent-100 text-accent-600 dark:bg-accent-900 dark:text-accent-300"
-                  : "bg-success-500/15 text-success-600"
-            }`}
-          >
-            <Icon size={20} strokeWidth={2} />
-          </span>
-          {tool.status === "soon" && (
-            <span className="rounded-full bg-(--color-bg-subtle) px-2.5 py-0.5 text-caption font-medium text-(--color-text-muted)">
-              Coming soon
-            </span>
-          )}
-        </div>
-        <div>
-          <h3 className="font-semibold tracking-tight group-hover:text-primary-600">
+    <li className="bg-(--color-surface)">
+      <a href={getToolPath(tool)} className="group flex h-full items-start gap-3.5 p-4 transition-colors hover:bg-(--color-bg-subtle) focus-visible:relative focus-visible:z-10">
+        <Icon size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-(--color-text-muted) group-hover:text-primary-500" />
+        <span className="min-w-0">
+          <span className="block text-body-sm font-semibold">
             {tool.name}
-          </h3>
-          <p className="mt-1 text-body-sm text-(--color-text-muted)">{tool.description}</p>
-        </div>
+            {tool.status === "soon" && <span className="ml-2 font-normal text-(--color-text-muted)">Coming soon</span>}
+          </span>
+          <span className="mt-0.5 block text-body-sm text-(--color-text-muted)">{tool.description}</span>
+        </span>
       </a>
     </li>
   );

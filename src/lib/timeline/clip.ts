@@ -39,6 +39,8 @@ export interface AuthoredClipContent {
   svg?: SvgSpec;
   /** caption only (Phase 12): per-word timing, seconds relative to the clip start (word highlighting / kinetic captions). */
   words?: CaptionWordTiming[];
+  /** caption only: the key word picked by hand for designs that single one out — index into its words; -1 = none; absent = automatic. */
+  emphasis?: number;
   /** caption only: speaker label (VTT voice, speaker colors). */
   speaker?: string;
   durationFrames: number;

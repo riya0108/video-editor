@@ -24,8 +24,7 @@ export interface LogoRegion {
   /** Used when shape === "brush". Brush radius as a fraction of min(videoWidth, videoHeight). */
   brushRadius: number;
   /**
-   * "reconstruct" (default) rebuilds the box from edges + cloned neighboring
-   * texture (see appendDelogoWithClone). "blur" instead just heavily blurs the
+   * "reconstruct" (default) rebuilds the box from the pixels around its edges. "blur" instead just heavily blurs the
    * box in place — cheaper, and the honest choice when there isn't enough
    * clean surrounding texture nearby for a convincing reconstruction (busy,
    * high-motion, or edge-of-frame logos).
@@ -68,6 +67,8 @@ function strengthToBlurSize(strength: number, w: number, h: number): number {
 }
 
 const EDGE_MARGIN = 2;
+/** delogo rebuilds the box from the pixels just outside it and refuses one with none on its left or top. */
+const EDGE_START = 1;
 
 function pointInAnyRect(p: FractionPoint, rects: FractionRect[]): boolean {
   return rects.some((r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h);
@@ -133,128 +134,8 @@ interface Patch {
   mode: LogoRemovalMode;
   /** Blur mode's fixed avgblur kernel size for this patch (see strengthToBlurSize). */
   blurSize: number;
-  /** Set only for a static (non-keyframed) rect patch — lets the second pass clone real
-   * texture in from a neighboring box instead of leaving delogo's flat interpolation. */
-  numeric?: { x: number; y: number; w: number; h: number };
-}
-
-function evenRoundLocal(n: number): number {
-  return Math.round(n / 2) * 2;
-}
-
-/**
- * Finds every same-size box of *real* video just outside the patch (above,
- * below, left, and right of it) usable as a texture donor — skipping any
- * candidate that falls off the frame or overlaps another patch (so one
- * logo's fill doesn't get built out of another logo's box). Returns as many
- * as are valid (0-4), not just the first, so the caller can blend several
- * directions together instead of pasting in one direction's texture verbatim
- * (which is what reads as an obvious "mirrored" patch on a busy background).
- */
-function findDonorRects(
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  others: { x: number; y: number; w: number; h: number }[],
-  videoWidth: number,
-  videoHeight: number,
-): { x: number; y: number }[] {
-  const candidates = [
-    { x, y: y - h },
-    { x, y: y + h },
-    { x: x - w, y },
-    { x: x + w, y },
-  ];
-  const valid: { x: number; y: number }[] = [];
-  for (const c of candidates) {
-    if (c.x < 0 || c.y < 0 || c.x + w > videoWidth || c.y + h > videoHeight) continue;
-    const overlaps = others.some(
-      (o) => c.x + w > o.x && o.x + o.w > c.x && c.y + h > o.y && o.y + o.h > c.y,
-    );
-    if (!overlaps) valid.push({ x: evenRoundLocal(c.x), y: evenRoundLocal(c.y) });
-  }
-  return valid;
-}
-
-/** The blended donor texture is composited over delogo's smoother fill rather than
- * pasted flat, so a mismatched donor (different shadow/gradient) still fades toward
- * delogo's edge-matched base instead of reading as a hard-pasted rectangle. */
-const DONOR_OPACITY = 0.62;
-
-/**
- * Appends the filters for one delogo'd box to `parts`, then — if any clean donor
- * boxes are found nearby — clones their real texture in over the delogo fill (see
- * findDonorRects and the buildLogoRemovalFilter doc comment for why). When more than
- * one donor is available they're averaged together first (a running mean built from
- * `overlay` + `colorchannelmixer`, since this build has no `blend`/`avg` filter), so
- * the result reads as a plausible blended texture instead of an obvious copy-pasted
- * chunk from one specific direction. Shared by the multi-region tool and the
- * single-box logo step in the main editor so both get the same quality. `makeLabel`
- * must return a fresh, collision-free label on every call.
- */
-export function appendDelogoWithClone(
-  parts: string[],
-  inputLabel: string,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  others: { x: number; y: number; w: number; h: number }[],
-  videoWidth: number,
-  videoHeight: number,
-  enable: string,
-  makeLabel: () => string,
-): string {
-  const delogoOut = makeLabel();
-  parts.push(`[${inputLabel}]delogo=x=${x}:y=${y}:w=${w}:h=${h}${enable}[${delogoOut}]`);
-
-  const rx = Math.round(x);
-  const ry = Math.round(y);
-  const rw = Math.min(evenRoundLocal(w), videoWidth - rx);
-  const rh = Math.min(evenRoundLocal(h), videoHeight - ry);
-  const donors = findDonorRects(rx, ry, rw, rh, others, videoWidth, videoHeight);
-  if (donors.length === 0) return delogoOut;
-
-  // Each labeled pad can only be consumed once, so the frame needs an N-way split: one
-  // copy stays whole (the final overlay's base), one gets cropped to the delogo'd
-  // patch, and one per donor gets cropped to that donor's box.
-  const outs = Array.from({ length: 2 + donors.length }, () => makeLabel());
-  parts.push(`[${delogoOut}]split=${outs.length}[${outs.join("][")}]`);
-  const [base, cropSrc, ...donorSrcs] = outs;
-
-  const delogoCrop = makeLabel();
-  parts.push(`[${cropSrc}]crop=${rw}:${rh}:${rx}:${ry}[${delogoCrop}]`);
-
-  // Running average of every donor crop: after folding in the k-th donor, giving it
-  // weight 1/k keeps the accumulator an equal-weighted mean of all k so far.
-  const donorCrops = donorSrcs.map((src, i) => {
-    const out = makeLabel();
-    parts.push(`[${src}]crop=${rw}:${rh}:${donors[i].x}:${donors[i].y},format=rgba[${out}]`);
-    return out;
-  });
-  let avg = donorCrops[0];
-  for (let i = 1; i < donorCrops.length; i++) {
-    const weight = (1 / (i + 1)).toFixed(3);
-    const weighted = makeLabel();
-    parts.push(`[${donorCrops[i]}]colorchannelmixer=aa=${weight}[${weighted}]`);
-    const blended = makeLabel();
-    parts.push(`[${avg}][${weighted}]overlay[${blended}]`);
-    avg = blended;
-  }
-
-  // `blend` isn't compiled into this project's minimal ffmpeg-core.wasm build, so the
-  // averaged donor's opacity onto the delogo fill is applied via its alpha channel
-  // instead: fade it down with colorchannelmixer, then let `overlay` (compiled in and
-  // used everywhere else in this codebase) do the actual compositing.
-  const avgFaded = makeLabel();
-  parts.push(`[${avg}]colorchannelmixer=aa=${DONOR_OPACITY}[${avgFaded}]`);
-  const blendedPatch = makeLabel();
-  parts.push(`[${delogoCrop}][${avgFaded}]overlay[${blendedPatch}]`);
-
-  const composited = makeLabel();
-  parts.push(`[${base}][${blendedPatch}]overlay=x=${rx}:y=${ry}${enable}[${composited}]`);
-  return composited;
+  /** x/y/w/h are plain numbers (a box that stays put), not per-frame expressions. */
+  numeric?: boolean;
 }
 
 /**
@@ -306,13 +187,8 @@ export function appendBlurPatch(
  * on native ffmpeg — in this single-threaded wasm build it never got past
  * frame 0 on a real video, so exports looked stuck at 0%.)
  *
- * delogo alone reconstructs a box by interpolating *between* its edges, which
- * reads as a soft blur/smudge on any textured background (grass, brick,
- * gradient sky, carpet). For a static (non-keyframed) rect patch, a second
- * pass clones a same-size sample of real neighboring pixels (see
- * findDonorRect) and blends it over the delogo fill — real texture and grain
- * instead of a flat interpolated patch, while delogo's edge-matched result
- * still anchors the boundary underneath if no clean donor box is available.
+ * (Another version blended neighbouring texture over the result. On anything but an even background that showed as a
+ * see-through copy of whatever was next to the logo — hair, glasses — so the plain reconstruction looks better.)
  */
 export function buildLogoRemovalFilter(
   regions: LogoRegion[],
@@ -335,8 +211,8 @@ export function buildLogoRemovalFilter(
       for (const p of samples) {
         const cx = p.x * videoWidth;
         const cy = p.y * videoHeight;
-        const x = Math.min(Math.max(0, cx - radiusPx - pad), videoWidth - EDGE_MARGIN - 2);
-        const y = Math.min(Math.max(0, cy - radiusPx - pad), videoHeight - EDGE_MARGIN - 2);
+        const x = Math.min(Math.max(EDGE_START, cx - radiusPx - pad), videoWidth - EDGE_MARGIN - 2);
+        const y = Math.min(Math.max(EDGE_START, cy - radiusPx - pad), videoHeight - EDGE_MARGIN - 2);
         const w = Math.min(videoWidth - EDGE_MARGIN - x, radiusPx * 2 + pad * 2);
         const h = Math.min(videoHeight - EDGE_MARGIN - y, radiusPx * 2 + pad * 2);
         patches.push({
@@ -361,8 +237,8 @@ export function buildLogoRemovalFilter(
       const sorted = [...region.keyframes].sort((a, b) => a.t - b.t);
       const xFracExpr = keyframePositionExpr(sorted, "x");
       const yFracExpr = keyframePositionExpr(sorted, "y");
-      const xFinal = `min(max((${xFracExpr})*${videoWidth}-${pad},0),${videoWidth - EDGE_MARGIN - 2})`;
-      const yFinal = `min(max((${yFracExpr})*${videoHeight}-${pad},0),${videoHeight - EDGE_MARGIN - 2})`;
+      const xFinal = `min(max((${xFracExpr})*${videoWidth}-${pad},${EDGE_START}),${videoWidth - EDGE_MARGIN - 2})`;
+      const yFinal = `min(max((${yFracExpr})*${videoHeight}-${pad},${EDGE_START}),${videoHeight - EDGE_MARGIN - 2})`;
       const wFinal = `min(${videoWidth - EDGE_MARGIN}-(${xFinal}),${baseW + 2 * pad})`;
       const hFinal = `min(${videoHeight - EDGE_MARGIN}-(${yFinal}),${baseH + 2 * pad})`;
       patches.push({ x: xFinal, y: yFinal, w: wFinal, h: hFinal, timeRange: region.timeRange, mode: region.mode, blurSize });
@@ -371,8 +247,8 @@ export function buildLogoRemovalFilter(
 
     const baseX = region.rect.x * videoWidth;
     const baseY = region.rect.y * videoHeight;
-    const x = Math.min(Math.max(0, baseX - pad), videoWidth - EDGE_MARGIN - 2);
-    const y = Math.min(Math.max(0, baseY - pad), videoHeight - EDGE_MARGIN - 2);
+    const x = Math.min(Math.max(EDGE_START, baseX - pad), videoWidth - EDGE_MARGIN - 2);
+    const y = Math.min(Math.max(EDGE_START, baseY - pad), videoHeight - EDGE_MARGIN - 2);
     const w = Math.min(videoWidth - EDGE_MARGIN - x, baseW + 2 * pad);
     const h = Math.min(videoHeight - EDGE_MARGIN - y, baseH + 2 * pad);
     patches.push({
@@ -383,11 +259,9 @@ export function buildLogoRemovalFilter(
       timeRange: region.timeRange,
       mode: region.mode,
       blurSize,
-      numeric: { x, y, w, h },
+      numeric: true,
     });
   }
-
-  const staticBoxes = patches.filter((p) => p.numeric).map((p) => p.numeric!);
 
   let current = "0:v";
   const parts: string[] = [];
@@ -416,29 +290,10 @@ export function buildLogoRemovalFilter(
       return;
     }
 
-    if (!patch.numeric) {
-      const delogoOut = nextTmp();
-      parts.push(
-        `[${current}]delogo=x='${escapeFilterArg(patch.x)}':y='${escapeFilterArg(patch.y)}':w='${escapeFilterArg(patch.w)}':h='${escapeFilterArg(patch.h)}'${enable}[${delogoOut}]`,
-      );
-      current = delogoOut;
-      return;
-    }
-
-    const { x, y, w, h } = patch.numeric;
-    current = appendDelogoWithClone(
-      parts,
-      current,
-      x,
-      y,
-      w,
-      h,
-      staticBoxes.filter((b) => b !== patch.numeric),
-      videoWidth,
-      videoHeight,
-      enable,
-      nextTmp,
-    );
+    const out = nextTmp();
+    const q = (v: string) => (patch.numeric ? v : `'${escapeFilterArg(v)}'`);
+    parts.push(`[${current}]delogo=x=${q(patch.x)}:y=${q(patch.y)}:w=${q(patch.w)}:h=${q(patch.h)}${enable}[${out}]`);
+    current = out;
   });
 
   return { filterComplex: parts.join(";"), outputLabel: current };

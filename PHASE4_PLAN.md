@@ -37,7 +37,8 @@ Cloud AI is paid in **credits**. A plan gives a monthly allowance, and packs top
 - **Spending order:** a job uses the month's plan credits first, then sign-up credits, then pack credits.
 - **No rollover:** unused plan credits don't roll over. Pack credits never expire.
 - **No anonymous credits.** The 10 credits a day without an account (M0) are removed. Cloud AI needs an account, which also closes the biggest abuse route.
-- **Plan changes:** an upgrade from a monthly plan takes effect at once as a new subscription at full price, and unused credits are kept (changed 2026-12-25: Razorpay can't change the plan of a UPI subscription, so prorating isn't possible). For a lower plan, or to leave a yearly plan, the current plan is cancelled and the new one chosen when it ends.
+- **Plan changes:** an upgrade from a monthly plan takes effect at once as a new subscription, and unused credits are kept (changed 2026-12-25: Razorpay can't change the plan of a UPI subscription, so prorating isn't possible). A lower plan, leaving a yearly plan, or restarting after cancelling is approved now and first charged when the paid time ends.
+- **Offers** (2026-12-26; monthly plans, once per account): the first plan ever costs ₹199 less on Creator (₹100) or ₹399 less on Pro (₹400) for the first month; the first Creator → Pro upgrade costs ₹299 less (₹500). At worst-case AI cost, Creator's ₹100 month keeps about ₹14.
 - **Cancelling** keeps the plan until the end of the paid period.
 - **Failed renewal:** after a grace period (3 days), the account drops to Free. Pack credits stay.
 

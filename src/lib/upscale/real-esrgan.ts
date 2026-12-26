@@ -1,32 +1,14 @@
 import * as ort from "onnxruntime-web";
-import { createInferenceSession } from "../ml/onnx-runtime";
+import { createInferenceSession, detectRuntimeDevice } from "../ml/onnx-runtime";
 import { downloadModelFileFromUrl } from "../ml/model-cache";
 
-// Real-ESRGAN's "general x4v3" weights (SRVGGNetCompact: 32 conv layers vs.
-// x4plus's ~23 residual-in-residual dense blocks) — roughly an order of
-// magnitude less compute per pixel than the RRDBNet x4plus model this used
-// to point at, which is why upstream ships it as the recommended variant for
-// video specifically. Self-hosted (rather than fetched from a third-party HF
-// repo, like this app's other ML models) for two reasons: it's small enough
-// (~5MB) to be no real cost, and the upstream ONNX export's trailing Clip
-// node crashes onnxruntime-web's WebGPU (JSEP) backend on this build with a
-// "Failed to run JSEP kernel" error — the model here has that node stripped
-// (output is unclamped, which is fine: the app already clamps when writing
-// pixels back out via Uint8ClampedArray) after verifying the rest of the
-// graph and its output against the original.
-const MODEL_URL = "/models/realesr-general-x4v3.onnx";
-
-// Stripping the Clip node above only moved the same WebGPU (JSEP) crash to
-// the node before it (an Add combining a pixel-shuffle upsample with a
-// bilinear-resized skip connection) — reproducible at multiple tile sizes,
-// so it's this model's op graph tripping a backend bug, not that one node.
-// Retrying on WASM after a failed WebGPU run was tried and is itself flaky
-// (onnxruntime-web's WASM proxy worker isn't reliably ready yet when spun up
-// reactively mid-session). WASM alone measured ~10-20x faster than the old
-// RRDBNet model anyway, so just skip WebGPU for this model entirely rather
-// than ship a path that reproducibly crashes for anyone whose browser
-// exposes a WebGPU adapter.
-const DEVICE = { provider: "wasm", useFp16: false } as const;
+// Real-ESRGAN's "general x4v3" weights (SRVGGNetCompact, the variant upstream recommends for video: roughly an order of
+// magnitude less compute per pixel than x4plus). Self-hosted, and changed from the upstream export: the graph stops just
+// before its final 4x pixel shuffle and hands back 48 channels, which `shuffleToImageData` turns into the picture. The
+// output is identical (compared numerically), and it avoids an onnxruntime-web WebGPU bug that gives that last step the
+// wrong output shape, so the model runs on the graphics chip in about half the CPU time.
+const MODEL_URL = "/models/realesr-general-x4v3-features.onnx";
+const CPU = { provider: "wasm", useFp16: false } as const;
 
 /** Fixed scale factor of the bundled Real-ESRGAN weights — every inference call quadruples width and height. */
 export const SR_SCALE = 4;
@@ -44,12 +26,22 @@ export interface UpscaleProgress {
 }
 
 let cachedSession: Promise<ort.InferenceSession> | null = null;
+let useGpu = true;
 
 function loadSession(onProgress?: (p: UpscaleProgress) => void): Promise<ort.InferenceSession> {
   if (cachedSession) return cachedSession;
   const promise = (async () => {
     const bytes = await downloadModelFileFromUrl(MODEL_URL, (f) => onProgress?.({ phase: "downloading", fraction: f }));
-    return createInferenceSession(bytes, DEVICE);
+    const device = useGpu ? await detectRuntimeDevice() : CPU;
+    if (device.provider !== "webgpu") {
+      useGpu = false;
+      return createInferenceSession(bytes, CPU);
+    }
+    return createInferenceSession(bytes, { provider: "webgpu", useFp16: false }).catch((err) => {
+      console.warn("The upscaling model didn't start on the graphics chip; using the processor:", err);
+      useGpu = false;
+      return createInferenceSession(bytes, CPU);
+    });
   })();
   promise.catch(() => {
     if (cachedSession === promise) cachedSession = null;
@@ -75,21 +67,36 @@ function imageDataToTensor(data: Uint8ClampedArray, w: number, h: number): ort.T
   return new ort.Tensor("float32", floatData, [1, 3, h, w]);
 }
 
-function tensorToImageData(tensor: ort.Tensor): ImageData {
-  const dims = tensor.dims as number[];
-  const h = dims[2];
-  const w = dims[3];
-  const src = tensor.data as Float32Array;
+/** The model's last step: 48 feature channels (16 per colour) become one picture four times as wide and high. */
+export function shuffleToImageData(src: Float32Array, w: number, h: number): Uint8ClampedArray<ArrayBuffer> {
   const plane = w * h;
-  const out = new Uint8ClampedArray(plane * 4);
-  for (let p = 0; p < plane; p++) {
-    const o = p * 4;
-    out[o] = src[p] * 255;
-    out[o + 1] = src[plane + p] * 255;
-    out[o + 2] = src[2 * plane + p] * 255;
-    out[o + 3] = 255;
+  const outW = w * SR_SCALE;
+  const out = new Uint8ClampedArray(plane * SR_SCALE * SR_SCALE * 4).fill(255);
+  for (let c = 0; c < 48; c++) {
+    const colour = c >> 4;
+    const dx = c & 3;
+    const dy = (c >> 2) & 3;
+    let p = c * plane;
+    for (let y = 0; y < h; y++) {
+      let o = ((y * SR_SCALE + dy) * outW + dx) * 4 + colour;
+      for (let x = 0; x < w; x++, p++, o += SR_SCALE * 4) out[o] = src[p] * 255;
+    }
   }
-  return new ImageData(out, w, h);
+  return out;
+}
+
+/** Runs the model once. A graphics chip that gives up part-way (driver reset, out of memory) is replaced by the processor. */
+async function runModel(input: ort.Tensor): Promise<Float32Array> {
+  const session = await loadSession();
+  try {
+    return (await session.run({ [session.inputNames[0]]: input }))[session.outputNames[0]].data as Float32Array;
+  } catch (err) {
+    if (!useGpu) throw err;
+    console.warn("Upscaling failed on the graphics chip; continuing on the processor:", err);
+    useGpu = false;
+    cachedSession = null;
+    return runModel(input);
+  }
 }
 
 /**
@@ -141,7 +148,7 @@ export async function upscaleImageSource(
   height: number,
   onProgress?: (p: UpscaleProgress) => void,
 ): Promise<HTMLCanvasElement> {
-  const session = await loadSession(onProgress);
+  await loadSession(onProgress);
   const padded = buildPaddedCanvas(source, width, height, OVERLAP);
 
   const result = document.createElement("canvas");
@@ -171,9 +178,7 @@ export async function upscaleImageSource(
 
       const { data } = tileCtx.getImageData(0, 0, paddedW, paddedH);
       const inputTensor = imageDataToTensor(data, paddedW, paddedH);
-      const outputs = await session.run({ [session.inputNames[0]]: inputTensor });
-      const outTensor = outputs[session.outputNames[0]];
-      const outImageData = tensorToImageData(outTensor);
+      const outImageData = new ImageData(shuffleToImageData(await runModel(inputTensor), paddedW, paddedH), paddedW * SR_SCALE, paddedH * SR_SCALE);
 
       const outCanvas = document.createElement("canvas");
       outCanvas.width = outImageData.width;

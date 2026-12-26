@@ -95,7 +95,7 @@ export default function MultiSelectionPanel({ layers, lockedClipIds, composition
             <Trash2 className="h-3.5 w-3.5" /> Delete
           </button>
         </div>
-        <p className="text-(--color-text-faint)">Drag any selected layer to move them together; arrows, [ ] and H/V apply to all.</p>
+        <p className="text-(--color-text-faint)">Drag any selected layer to move them together; arrows, [ ] and ⇧H/⇧V apply to all.</p>
       </div>
     </section>
   );

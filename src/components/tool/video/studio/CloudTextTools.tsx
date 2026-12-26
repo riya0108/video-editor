@@ -25,7 +25,7 @@ const TRANSLATE: CloudFeatureInfo = { id: "translate-captions", label: "Caption 
 const SCRIPT: CloudFeatureInfo = { id: "script-writer", label: "AI script writer", sends: "Your brief and, if you choose, your project's caption text (not your video or audio)", uploadsMedia: false };
 
 const field = "w-full rounded-md border border-(--color-border) bg-(--color-surface) px-2 py-1.5 text-caption";
-const primaryBtn = "flex items-center justify-center gap-1.5 rounded-lg bg-primary-500 px-3 py-2 text-caption font-semibold text-white transition-colors hover:bg-primary-600 disabled:opacity-50";
+const primaryBtn = "flex items-center justify-center gap-1.5 rounded-lg bg-primary-600 px-3 py-2 text-caption font-semibold text-white transition-colors hover:bg-primary-700 disabled:opacity-50";
 
 function useFeature(id: string) {
   const cloud = useCloud();

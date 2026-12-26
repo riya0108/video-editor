@@ -131,7 +131,7 @@ export default function LoopVideoTool() {
             type="button"
             disabled={exportState.isProcessing}
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Repeat size={16} />
             {exportState.isProcessing ? "Looping…" : "Loop video"}

@@ -4,7 +4,7 @@ import type { TimelineModel } from "../../../../lib/timeline/model";
 import { AUDIO_BITRATES, codecLabel, CONTAINER_CODECS, OUTPUT_FRAME_RATES, OUTPUT_RESOLUTIONS, sameShape, type Framing, type OutputAudioCodec, type OutputContainer, type OutputVideoCodec } from "../../../../lib/render/settings";
 import type { RenderDeps, RenderProgress } from "../../../../lib/render/job";
 import { checkExportProfile, describeProfile, normalizeProfile, QUALITY_LABEL, resolvedVideoBitrate, type ExportProfile, type QualityLevel } from "../../../../lib/export/profile";
-import { EXPORT_PRESETS, presetById, presetProfile, type PresetId } from "../../../../lib/export/presets";
+import { defaultPresetId, EXPORT_PRESETS, presetById, presetProfile, type PresetId } from "../../../../lib/export/presets";
 import type { ExportSettingsState } from "../../../../lib/project/document";
 import { exportFileName, ExportQueue, isTerminal, type ExportJob, type ExportJobStatus } from "../../../../lib/export/queue";
 
@@ -40,7 +40,7 @@ export default function VideoExportPanel({
 }: {
   timeline: TimelineModel;
   deps: RenderDeps;
-  /** Saved settings of the open project (Phase 17); null/absent = the YouTube preset. */
+  /** Saved settings of the open project (Phase 17); null/absent = the preset of the project's shape. */
   initial?: ExportSettingsState | null;
   onSettingsChange?: (s: ExportSettingsState) => void;
 }) {
@@ -63,8 +63,9 @@ export default function VideoExportPanel({
     () => queue.jobs,
   );
 
-  const [presetId, setPresetId] = useState<PresetId>(() => (initial && presetById(initial.presetId) ? (initial.presetId as PresetId) : "youtube"));
-  const [profile, setProfile] = useState<ExportProfile>(() => (initial && presetById(initial.presetId) ? initial.profile : presetProfile("youtube", timeline)));
+  const [presetId, setPresetId] = useState<PresetId>(() => (initial && presetById(initial.presetId) ? (initial.presetId as PresetId) : defaultPresetId(timeline)));
+  const [picked, setPicked] = useState(() => !!initial);
+  const [profile, setProfile] = useState<ExportProfile>(() => (initial && presetById(initial.presetId) ? initial.profile : presetProfile(defaultPresetId(timeline), timeline)));
   const [modified, setModified] = useState(() => !!initial?.modified);
   // Report real changes only (not re-renders, not the mount): the project is marked edited when export settings change.
   const reported = useRef(JSON.stringify({ presetId, profile, modified }));
@@ -76,17 +77,22 @@ export default function VideoExportPanel({
   }, [presetId, profile, modified]); // eslint-disable-line react-hooks/exhaustive-deps
   const preset = presetById(presetId)!;
   const choosePreset = (id: PresetId) => {
+    setPicked(true);
     setPresetId(id);
     setProfile(presetProfile(id, timeline));
     setModified(false);
   };
   const edit = (patch: Partial<ExportProfile>) => {
+    setPicked(true);
     setProfile((p) => normalizeProfile({ ...p, ...patch }));
     if (presetId !== "custom") setModified(true);
   };
   // The composition's shape or rate changed: rebuild an untouched preset so it stays right for the project.
   useEffect(() => {
-    if (!modified) setProfile(presetProfile(presetId, timeline));
+    if (modified) return;
+    const id = picked ? presetId : defaultPresetId(timeline);
+    setPresetId(id);
+    setProfile(presetProfile(id, timeline));
   }, [timeline.composition.width, timeline.composition.height, timeline.frameRate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const check = checkExportProfile(timeline, profile, preset.guidance);
@@ -166,13 +172,17 @@ export default function VideoExportPanel({
           ))}
         </select>
 
-        <label htmlFor="exp-container">Container</label>
+        <label htmlFor="exp-container">Format</label>
         <select id="exp-container" value={profile.container} onChange={(e) => edit({ container: e.target.value as OutputContainer })} className={field}>
           <option value="mp4">MP4</option>
           <option value="mov">MOV (QuickTime)</option>
           <option value="webm">WebM</option>
         </select>
 
+      </div>
+      <details className="group rounded-md border border-(--color-border)">
+        <summary className="cursor-pointer px-3 py-2 font-medium">Codec, quality and audio</summary>
+        <div className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1 px-3 pb-3">
         <label htmlFor="exp-vcodec">Video codec</label>
         <select id="exp-vcodec" value={profile.videoCodec} onChange={(e) => edit({ videoCodec: e.target.value as OutputVideoCodec })} className={field}>
           {allowed.video.map((c) => (
@@ -238,10 +248,11 @@ export default function VideoExportPanel({
             </label>
           </>
         )}
-      </div>
+        </div>
+      </details>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={enqueue} disabled={!check.ok} data-testid="export-enqueue" className="flex items-center gap-1.5 rounded-md bg-(--color-text) px-3 py-1.5 font-medium text-(--color-bg) disabled:opacity-50">
+        <button type="button" onClick={enqueue} disabled={!check.ok} data-testid="export-enqueue" className="flex items-center gap-1.5 rounded-md bg-primary-600 px-4 py-2 font-semibold text-white hover:bg-primary-500 disabled:opacity-50">
           Export {profile.container.toUpperCase()}
         </button>
         <span className="tabular-nums text-(--color-text-muted)">{describeProfile(profile)}</span>
@@ -318,7 +329,7 @@ function JobRow({ job, onCancel, onRemove }: { job: ExportJob; onCancel: () => v
             {PHASE_LABEL[p.phase]}
             {p.phase === "video" ? ` ${p.done} / ${p.total}` : ""}
           </span>
-          <progress className="h-1.5 flex-1" max={1} value={p.fraction} />
+          <progress className="h-1.5 flex-1 accent-primary-500" max={1} value={p.fraction} />
           <span className="w-24 shrink-0 text-right tabular-nums">
             {Math.round(p.fraction * 100)}%{p.etaSec !== null ? ` · ${Math.ceil(p.etaSec)} s left` : ""}
           </span>

@@ -137,6 +137,14 @@ export class MediaFrameProvider implements FrameProvider {
     return { info, durationSec };
   }
 
+  /** What a thumbnail strip draws from: the video's URL and length, or the still image itself. */
+  thumbnailSource(sourceId: string): { kind: "video"; url: string; durationSec: number } | { kind: "still"; image: CanvasImageSource & { width: number; height: number } } | null {
+    const s = this.sources.get(sourceId);
+    if (s?.kind === "video") return { kind: "video", url: s.url, durationSec: s.durationSec };
+    if (s?.kind === "still") return { kind: "still", image: s.image as CanvasImageSource & { width: number; height: number } };
+    return null;
+  }
+
   /** Images (incl. transparent PNG/WebP), or any already-rendered canvas/bitmap such as a background-removal matte. */
   async addImage(sourceId: string, blobOrUrl: Blob | string): Promise<SourceInfo> {
     const blob = typeof blobOrUrl === "string" ? await (await fetch(blobOrUrl)).blob() : blobOrUrl;

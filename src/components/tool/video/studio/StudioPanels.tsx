@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, Eye, EyeOff, FileAudio, Download, Loader2, Lock, Volume2, VolumeX } from "lucide-react";
-import type { TimelineEngine, EditResult } from "../../../../lib/timeline/engine";
+import { Download, FileAudio, Loader2 } from "lucide-react";
 import { timelineDurationFrames, type CompositionSettings, type TimelineModel } from "../../../../lib/timeline/model";
-import { clipTimelineEnd, isTrimmableContent, type Clip } from "../../../../lib/timeline/clip";
+import { isTrimmableContent, type Clip } from "../../../../lib/timeline/clip";
 import { defaultClipVisual, type ClipVisual, type ClipVisualPatch } from "../../../../lib/timeline/visual";
 import { normalizeTextStyle } from "../../../../lib/timeline/text-style";
 import { normalizeShapeSpec, normalizeSvgSpec } from "../../../../lib/timeline/shape-style";
@@ -15,60 +14,9 @@ import GraphicsPanel from "../composition/GraphicsPanel";
 import TransformPanel, { type KeyframeControl } from "../composition/TransformPanel";
 
 /**
- * STUDIO PANELS — the layer list, the selection's properties, and the two secondary exports (final-quality frame,
+ * STUDIO PANELS — the selection's properties, and the two secondary exports (final-quality frame,
  * audio mix). Moved out of the editor shell unchanged in behavior.
  */
-
-export function LayersPanel({ engine, frame, selectedIds, onSelect, apply }: { engine: TimelineEngine; frame: number; selectedIds: string[]; onSelect: (ids: string[]) => void; apply: (r: EditResult) => void }) {
-  const tl = engine.timeline;
-  return (
-    <section className="rounded-xl border border-(--color-border) bg-(--color-surface)">
-      <h2 className="border-b border-(--color-border) px-3 py-2 text-body-sm font-semibold">Layers <span className="font-normal text-(--color-text-muted)">(top = front)</span></h2>
-      <ul className="divide-y divide-(--color-border)">
-        {tl.trackIds.map((trackId, index) => {
-          const track = tl.tracks[trackId];
-          const clips = track.clipIds.map((id) => tl.clips[id]);
-          const active = clips.find((c) => frame >= c.timelineStart && frame < clipTimelineEnd(c)) ?? clips[0];
-          const selected = clips.some((c) => selectedIds.includes(c.id));
-          return (
-            <li key={trackId} className={`flex items-center gap-1 px-2 py-1.5 text-caption ${selected ? "bg-primary-500/10" : ""}`}>
-              {track.kind === "audio" ? (
-                // Audio has nothing to show or hide — its toggle is mute.
-                <button type="button" onClick={() => apply(engine.setTrackMuted(trackId, !track.muted))} className="rounded p-1 hover:bg-(--color-bg-subtle)" aria-label={track.muted ? "Unmute track" : "Mute track"}>
-                  {track.muted ? <VolumeX className="h-3.5 w-3.5 text-(--color-text-faint)" /> : <Volume2 className="h-3.5 w-3.5" />}
-                </button>
-              ) : (
-                <button type="button" onClick={() => apply(engine.setTrackVisible(trackId, !track.visible))} className="rounded p-1 hover:bg-(--color-bg-subtle)" aria-label={track.visible ? "Hide layer" : "Show layer"}>
-                  {track.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 text-(--color-text-faint)" />}
-                </button>
-              )}
-              <button type="button" onClick={() => apply(engine.setTrackLocked(trackId, !track.locked))} className={`rounded p-1 hover:bg-(--color-bg-subtle) ${track.locked ? "" : "text-(--color-text-faint)"}`} aria-label={track.locked ? "Unlock layer" : "Lock layer"}>
-                <Lock className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  if (!active) return;
-                  // Shift-click toggles, like on the canvas.
-                  if (e.shiftKey) onSelect(selectedIds.includes(active.id) ? selectedIds.filter((id) => id !== active.id) : [...selectedIds, active.id]);
-                  else onSelect([active.id]);
-                }}
-                className="min-w-0 flex-1 truncate text-left hover:underline" title={track.name}>
-                {track.name} <span className="text-(--color-text-faint)">· {track.kind}</span>
-              </button>
-              <button type="button" disabled={index === 0} onClick={() => apply(engine.reorderTrack(trackId, index - 1))} className="rounded p-1 hover:bg-(--color-bg-subtle) disabled:opacity-30" aria-label="Bring forward">
-                <ChevronUp className="h-3.5 w-3.5" />
-              </button>
-              <button type="button" disabled={index === tl.trackIds.length - 1} onClick={() => apply(engine.reorderTrack(trackId, index + 1))} className="rounded p-1 hover:bg-(--color-bg-subtle) disabled:opacity-30" aria-label="Send backward">
-                <ChevronDown className="h-3.5 w-3.5" />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
 
 /** Text content (text clips only) + the reusable TransformPanel. */
 /** Text (TextPanel, text layers only) + the reusable TransformPanel — one control per model field. */
@@ -163,11 +111,11 @@ export function FinalRenderBox({ renderer, timeline, frame }: { renderer: FinalR
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-(--color-border) bg-(--color-surface) px-3 py-2 text-caption">
-      <button type="button" onClick={render} disabled={state.status === "rendering"} className="flex items-center gap-1.5 rounded-md bg-(--color-text) px-3 py-1.5 font-medium text-(--color-bg) disabled:opacity-50">
+      <button type="button" onClick={render} disabled={state.status === "rendering"} className="flex items-center gap-1.5 rounded-md bg-primary-600 px-4 py-2 font-semibold text-white hover:bg-primary-500 disabled:opacity-50">
         {state.status === "rendering" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-        Render this frame (final quality)
+        Save this frame as PNG
       </button>
-      <span className="text-(--color-text-muted)">Separate renderer: full composition resolution, exact source frame, high-quality resampling — independent of the preview setting.</span>
+      <span className="text-(--color-text-muted)">The picture at the playhead, at full canvas size and quality.</span>
       {state.status === "done" && state.url && (
         <span className="flex items-center gap-2" data-testid="final-render-result">
           <img src={state.url} alt="Final render" className="h-10 rounded border border-(--color-border) bg-checkerboard" />
@@ -213,11 +161,11 @@ export function AudioExportBox({ store, timeline }: { store: AudioSourceStore; t
   };
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-(--color-border) bg-(--color-surface) px-3 py-2 text-caption">
-      <button type="button" onClick={run} disabled={state.status === "rendering"} className="flex items-center gap-1.5 rounded-md bg-(--color-text) px-3 py-1.5 font-medium text-(--color-bg) disabled:opacity-50">
+      <button type="button" onClick={run} disabled={state.status === "rendering"} className="flex items-center gap-1.5 rounded-md bg-primary-600 px-4 py-2 font-semibold text-white hover:bg-primary-500 disabled:opacity-50">
         {state.status === "rendering" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileAudio className="h-3.5 w-3.5" />}
         Export audio mix (WAV)
       </button>
-      <span className="text-(--color-text-muted)">Every audible track mixed with volume, gain, fades, automation, mute/solo — the same mix playback plays.</span>
+      <span className="text-(--color-text-muted)">Everything you hear in the project, mixed into one file.</span>
       {state.status === "done" && state.url && (
         <span className="flex items-center gap-2" data-testid="audio-export-result">
           <audio src={state.url} controls className="h-8" />

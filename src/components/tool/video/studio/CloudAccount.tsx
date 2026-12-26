@@ -97,7 +97,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
               <button type="button" onClick={() => consent.resolve(false)} className="rounded-lg border border-(--color-border) px-3 py-1.5 font-medium">
                 Not now
               </button>
-              <button type="button" onClick={() => consent.resolve(true)} className="rounded-lg bg-primary-500 px-3 py-1.5 font-semibold text-white" data-testid="cloud-consent-accept">
+              <button type="button" onClick={() => consent.resolve(true)} className="rounded-lg bg-primary-600 px-3 py-1.5 font-semibold text-white" data-testid="cloud-consent-accept">
                 Continue
               </button>
             </div>
@@ -131,7 +131,7 @@ export function CloudAccountButton() {
         <>
           <Zap className="h-3.5 w-3.5 text-accent-500" fill="currentColor" />
           {me.credits.available}
-          <span className="-mr-1.5 grid h-5 w-5 place-items-center rounded-full bg-primary-500 text-[10px] font-bold text-white" aria-hidden="true">
+          <span className="-mr-1.5 grid h-5 w-5 place-items-center rounded-full bg-primary-600 text-[10px] font-bold text-white" aria-hidden="true">
             {initialOf({ name: null, email: me.email ?? null })}
           </span>
         </>
@@ -171,7 +171,7 @@ export function SignInForm({ lead }: { lead: ReactNode }) {
       ) : (
         <div className="flex gap-2">
           <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="min-w-0 flex-1 rounded-lg border border-(--color-border) bg-(--color-surface) px-3 py-2" aria-label="Email address" />
-          <button type="submit" disabled={state.kind === "sending"} className="flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 font-semibold text-white disabled:opacity-60">
+          <button type="submit" disabled={state.kind === "sending"} className="flex items-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 font-semibold text-white disabled:opacity-60">
             {state.kind === "sending" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} Send link
           </button>
         </div>
@@ -217,7 +217,7 @@ function AccountDialog({ open, onClose, me }: { open: boolean; onClose: () => vo
             )}
             <p className="mt-2 text-caption text-(--color-text-muted)">Credits are only used by cloud AI features. Everything else in the editor is free and unlimited.</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <a href="/pricing" target="_blank" rel="noopener" className="rounded-lg bg-primary-500 px-3 py-1.5 font-semibold text-white">
+              <a href="/pricing" target="_blank" rel="noopener" className="rounded-lg bg-primary-600 px-3 py-1.5 font-semibold text-white">
                 {c.plan ? "Buy more credits" : "Get more credits"}
               </a>
               <a href="/account" target="_blank" rel="noopener" className="rounded-lg border border-(--color-border) px-3 py-1.5 font-medium">
@@ -286,7 +286,7 @@ export function CloudPanel() {
             <button
               type="button"
               disabled={!!running || !text.trim()}
-              className="rounded-md bg-primary-500 px-2.5 py-1 font-semibold text-white disabled:opacity-50"
+              className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white disabled:opacity-50"
               data-testid="cloud-echo-run"
               onClick={async () => {
                 setError(null);

@@ -469,7 +469,7 @@ function VideoComparisonView({ sourceUrl }: { sourceUrl: string }) {
             type="button"
             onClick={runSampling}
             disabled={isSampling}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary-500 px-3 py-1.5 text-caption font-semibold text-white hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-caption font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSampling ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
             {isSampling ? `Sampling… ${(sampleProgress * 100).toFixed(0)}%` : samples.length > 0 ? "Re-run AI matte" : "Run AI matte"}

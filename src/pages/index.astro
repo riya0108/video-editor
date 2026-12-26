@@ -1,291 +1,137 @@
 ---
 import Layout from "../layouts/Layout.astro";
-import ToolGrid from "../components/tool/ToolGrid.tsx";
 import BgRemovalDemo from "../components/site/BgRemovalDemo.tsx";
 import HeroCaptionReel from "../components/site/HeroCaptionReel.tsx";
-import ToolShowcaseGrid from "../components/site/ToolShowcaseGrid.tsx";
-import { tools } from "../lib/tools-registry";
-import {
-  ShieldCheck,
-  Zap,
-  Download,
-  Sparkles,
-  Camera,
-  UploadCloud,
-  Wand2,
-  Layers,
-  ShoppingBag,
-  Users,
-  Clapperboard,
-  GraduationCap,
-} from "lucide-react";
+import { tools, categoryMeta, getToolPath, type ToolCategory } from "../lib/tools-registry";
 
-const featuredTools = tools.filter((t) => t.featured);
-const stats = [
-  { value: `${tools.length}`, label: "tools, one app" },
-  { value: "0", label: "files ever uploaded" },
-  { value: "100%", label: "runs in your browser" },
-];
+const EDITOR = "/tools/video/video-editor";
+const quick = tools.filter((t) => t.slug !== "video-editor");
 
-const aiSteps = [
-  { icon: UploadCloud, title: "Drop in your clip or photo", description: "Any background — a messy room, an office, the outdoors. No backdrop required." },
-  { icon: Sparkles, title: "AI finds the subject", description: "An on-device segmentation model detects the person automatically — no green screen involved." },
-  { icon: Layers, title: "Pick a new background", description: "Transparent, a solid color, a blurred version of the original, or your own image or video." },
+/** What the editor has, by the job it does. Keep in step with studio-menus.ts. */
+const inside: [string, string[]][] = [
+  ["Cut", ["Blade, slip and ripple delete", "As many tracks as you need", "In and out points", "Snapping and guides", "Undo history you can jump through"]],
+  ["Color", ["Waveform, RGB, vector and histogram", "Eight one-click looks", "Exposure, contrast, temperature, tint", "Vignette, grain and glow"]],
+  ["Sound", ["Meters and waveforms", "Fades, gain and mute or solo per track", "Clean up noisy speech", "Split vocals from music"]],
+  ["Words", ["Automatic captions", "Animated caption styles", "Edit the video by its transcript", "SRT and VTT import"]],
+  ["Picture", ["Layers with masks and cutouts", "Background removal", "Keyframes on any setting", "Shapes, stickers and brand colors"]],
+  ["Export", ["MP4, MOV, WebM and GIF", "Up to 4K", "Sizes for Reels, Shorts and YouTube", "No watermark"]],
 ];
-
-const examples = [
-  {
-    icon: ShoppingBag,
-    title: "Product demos",
-    description: "Swap a cluttered desk for a clean studio backdrop so the product stays the focus.",
-  },
-  {
-    icon: Users,
-    title: "Video calls & recordings",
-    description: "Blur or replace a home office background before sharing a recorded call.",
-  },
-  {
-    icon: Sparkles,
-    title: "Social clips & reels",
-    description: "Drop a bold color or scene behind you for thumb-stopping short-form clips.",
-  },
-  {
-    icon: GraduationCap,
-    title: "Tutorials & live streams",
-    description: "Keep viewers focused on you and the screen, not on what's behind you.",
-  },
-];
+const wrap = "mx-auto max-w-7xl px-4 sm:px-6 lg:px-8";
 ---
 
 <Layout>
-  <section class="relative overflow-hidden">
-    <div
-      class="pointer-events-none absolute -right-24 top-24 -z-10 h-96 w-96 rounded-full bg-accent-400/20 blur-3xl dark:bg-accent-500/10"
-    >
+  <section class={`${wrap} pt-12 sm:pt-20`}>
+    <div class="grid gap-x-12 gap-y-6 lg:grid-cols-[1.25fr_1fr] lg:items-end">
+      <h1 class="text-h1 font-semibold tracking-tight text-balance sm:text-display">A full video editor, right in your browser</h1>
+      <div>
+        <p class="text-body text-(--color-text-muted) sm:text-subheading">
+          Timeline, color, sound, captions and layers in one place. Free to use, with nothing to install and no watermark on what you make.
+        </p>
+        <div class="mt-5 flex flex-wrap gap-3">
+          <a href={EDITOR} class="btn btn-primary px-5">Open the editor</a>
+          <a href="/tools" class="btn px-5">See all {tools.length} tools</a>
+        </div>
+      </div>
     </div>
-    <div class="mx-auto max-w-7xl px-4 pb-16 pt-16 sm:px-6 sm:pb-24 sm:pt-24 lg:px-8">
-      <div class="grid grid-cols-1 items-center gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-8">
-        <div class="mx-auto max-w-2xl text-center lg:mx-0 lg:max-w-none lg:text-left">
-          <span
-            class="inline-flex items-center gap-1.5 rounded-full border border-(--color-border) bg-(--color-surface) px-3 py-1 text-caption font-medium text-(--color-text-muted)"
-          >
-            <ShieldCheck size={14} className="text-success-500" />
-            Private &mdash; editing runs on your device
-          </span>
-          <h1 class="mt-6 text-h1 font-bold tracking-tight text-balance sm:text-display">
-            A full video editor, <span class="hero-title-glow">right in your browser.</span>
-          </h1>
-          <p class="mt-5 text-subheading text-(--color-text-muted) text-balance">
-            Trim, caption, remove backgrounds, upscale, dub, and export — {tools.length} focused
-            tools plus a full timeline editor. No installs, no watermarks — editing runs on your own
-            device. Optional cloud AI starts free, with plans from ₹299 a month.
-          </p>
-          <div class="mt-8 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
-            <a
-              href="/tools/video/video-editor"
-              class="inline-flex items-center rounded-md bg-primary-500 px-6 py-3 font-semibold text-white shadow-sm shadow-primary-500/30 transition-colors hover:bg-primary-600"
-            >
-              Start editing free
-            </a>
-            <a
-              href="/tools"
-              class="inline-flex items-center rounded-md border border-(--color-border) bg-(--color-surface) px-6 py-3 font-semibold transition-colors hover:border-(--color-border-strong)"
-            >
-              Browse all tools
-            </a>
-          </div>
+    <a href={EDITOR} class="mt-10 block overflow-hidden rounded-xl border border-(--color-border-strong) bg-neutral-900 sm:mt-14" aria-label="Open the editor">
+      <img
+        src="/images/studio.webp"
+        srcset="/images/studio-1200.webp 1200w, /images/studio.webp 2400w"
+        sizes="(min-width: 1280px) 1216px, 100vw"
+        width="2400"
+        height="1425"
+        alt="The Clipbench editor: a video and title on the canvas, with media on the left, settings and layers on the right, and five tracks on the timeline below."
+        fetchpriority="high"
+        class="block h-auto w-full max-sm:h-72 max-sm:object-cover max-sm:object-[58%_0]"
+      />
+    </a>
+  </section>
 
-          <dl class="mt-14 grid grid-cols-3 gap-4 border-t border-(--color-border) pt-8">
-            {stats.map((stat) => (
-              <div>
-                <dt class="sr-only">{stat.label}</dt>
-                <dd class="text-h2 font-bold text-primary-500">{stat.value}</dd>
-                <dd class="mt-1 text-body-sm text-(--color-text-muted)">{stat.label}</dd>
-              </div>
-            ))}
-          </dl>
+  <section class={`${wrap} py-20 sm:py-28`}>
+    <h2 class="max-w-2xl text-h2 font-semibold tracking-tight text-balance">The tools you'd expect from a desktop editor</h2>
+    <dl class="mt-10 grid border-t border-(--color-border) sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-12 sm:gap-x-8">
+      {inside.map(([title, items]) => (
+        <div class="border-b border-(--color-border) py-6">
+          <dt class="text-body font-semibold">{title}</dt>
+          {items.map((x) => <dd class="mt-1.5 text-body-sm text-(--color-text-muted)">{x}</dd>)}
         </div>
+      ))}
+    </dl>
+  </section>
 
-        <div class="lg:pl-6">
-          <HeroCaptionReel client:load />
-        </div>
+  <section class="border-y border-(--color-border) bg-(--color-bg-subtle)">
+    <div class={`${wrap} grid items-center gap-10 py-16 sm:py-24 lg:grid-cols-[1.5fr_1fr] lg:gap-16`}>
+      <img src="/images/studio-color.webp" width="1324" height="930" loading="lazy" alt="The Color workspace: a live waveform, and each look shown on the selected clip." class="h-auto w-full rounded-xl border border-(--color-border-strong)" />
+      <div>
+        <h2 class="text-h2 font-semibold tracking-tight text-balance">Grade by eye, check with scopes</h2>
+        <p class="mt-4 text-body text-(--color-text-muted)">
+          Every look is previewed on your own clip. Pick one, then fine-tune exposure, contrast and temperature while the scope follows along.
+        </p>
       </div>
     </div>
   </section>
 
-  <section class="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
-    <div class="mx-auto max-w-2xl text-center">
-      <h2 class="text-h3 font-bold tracking-tight">One editor, every tool you need</h2>
-      <p class="mt-3 text-body-sm text-(--color-text-muted) text-balance">
-        A few of the {tools.length} tools inside — each one runs the same engine you see in the
-        preview above.
+  <section class={`${wrap} grid items-center gap-12 py-16 sm:py-24 lg:grid-cols-[1fr_1.5fr] lg:gap-16`}>
+    <div class="max-lg:order-2 lg:pl-40"><HeroCaptionReel client:visible /></div>
+    <div>
+      <h2 class="text-h2 font-semibold tracking-tight text-balance">Captions that move with the words</h2>
+      <p class="mt-4 max-w-xl text-body text-(--color-text-muted)">
+        Clipbench listens to your video and writes the captions on your device. Choose an animated style, correct a word if it misheard, and every caption updates.
       </p>
-    </div>
-    <div class="mt-10">
-      <ToolShowcaseGrid client:visible />
-    </div>
-  </section>
-
-  <section class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-    <div class="mx-auto max-w-2xl text-center">
-      <span class="inline-flex items-center gap-1.5 rounded-full bg-primary-100 px-3 py-1 text-caption font-semibold text-primary-700 dark:bg-primary-950/50 dark:text-primary-300">
-        <Layers size={13} />
-        Featured tool
-      </span>
-      <h2 class="mt-4 text-h2 font-bold tracking-tight text-balance">See background removal in action</h2>
-      <p class="mt-3 text-body-sm text-(--color-text-muted) text-balance">
-        Drag the handle below. This is the exact chroma-key engine the tool uses, running live in
-        your browser right now — no server round trip.
-      </p>
-    </div>
-    <div class="mx-auto mt-10 max-w-4xl">
-      <BgRemovalDemo client:visible />
-      <p class="mt-2 text-caption text-(--color-text-muted)">
-        Photos: <a href="https://www.pexels.com/@hrutik-tidke-2148824456" class="underline hover:text-(--color-text)">Hrutik Tidke</a> and <a href="https://www.pexels.com/@cottonbro" class="underline hover:text-(--color-text)">cottonbro studio</a> via Pexels.
-      </p>
-    </div>
-    <div class="mt-6 flex justify-center">
-      <a
-        href="/tools/video/remove-background"
-        class="inline-flex items-center gap-2 rounded-md bg-primary-500 px-6 py-3 font-semibold text-white shadow-sm shadow-primary-500/30 transition-colors hover:bg-primary-600"
-      >
-        <Wand2 size={16} />
-        Try it on your own video or photo
-      </a>
+      <a href="/tools/video/add-text" class="btn mt-6">Caption a video</a>
     </div>
   </section>
 
   <section class="border-y border-(--color-border) bg-(--color-bg-subtle)">
-    <div class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-      <div class="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
-        <div>
-          <span class="inline-flex items-center gap-1.5 rounded-full border border-(--color-border) bg-(--color-surface) px-3 py-1 text-caption font-medium text-(--color-text-muted)">
-            <Camera size={13} />
-            No green screen footage?
-          </span>
-          <h2 class="mt-4 text-h3 font-bold tracking-tight text-balance">No problem — AI can find the subject on its own.</h2>
-          <p class="mt-3 text-body-sm text-(--color-text-muted)">
-            Most clips aren't shot in front of a green screen. Switch the tool to "No green screen
-            (AI)" mode and an on-device subject-detection model finds the person for you — works
-            on a photo or a talking-head clip shot anywhere.
-          </p>
-          <a href="/tools/video/remove-background" class="mt-5 inline-flex items-center text-body-sm font-semibold text-primary-600 hover:text-primary-700">
-            Try AI background removal &rarr;
-          </a>
-        </div>
-        <div class="grid gap-4">
-          {aiSteps.map((step, i) => (
-            <div class="flex items-start gap-4 rounded-xl border border-(--color-border) bg-(--color-surface) p-4">
-              <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary-100 text-primary-600 dark:bg-primary-900 dark:text-primary-300">
-                <step.icon size={16} />
-              </span>
-              <div>
-                <p class="font-semibold">
-                  <span class="text-primary-500">{i + 1}.</span> {step.title}
-                </p>
-                <p class="mt-0.5 text-body-sm text-(--color-text-muted)">{step.description}</p>
-              </div>
-            </div>
-          ))}
-        </div>
+    <div class={`${wrap} py-16 sm:py-24`}>
+      <div class="grid gap-4 lg:grid-cols-2 lg:items-end lg:gap-16">
+        <h2 class="text-h2 font-semibold tracking-tight text-balance">Take out the background, with or without a green screen</h2>
+        <p class="text-body text-(--color-text-muted)">
+          Drag the handle to compare. This one is a green screen; without one, the on-device AI finds the person for you, in a photo or a video.
+        </p>
       </div>
+      <div class="mt-10">
+        <BgRemovalDemo client:visible />
+        <p class="mt-2 text-caption text-(--color-text-muted)">
+          Photos: <a href="https://www.pexels.com/@hrutik-tidke-2148824456" class="underline hover:text-(--color-text)">Hrutik Tidke</a> and <a href="https://www.pexels.com/@cottonbro" class="underline hover:text-(--color-text)">cottonbro studio</a> via Pexels.
+        </p>
+      </div>
+      <a href="/tools/video/remove-background" class="btn mt-6">Remove a background</a>
     </div>
   </section>
 
-  <section class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-    <div class="mx-auto max-w-2xl text-center">
-      <h2 class="text-h3 font-bold tracking-tight">Video background removal examples</h2>
-      <p class="mt-3 text-body-sm text-(--color-text-muted)">
-        A few of the ways people use it — same tool, same two modes, any of these outcomes.
-      </p>
-    </div>
-    <div class="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-      {examples.map((ex) => (
-        <div class="group rounded-xl border border-(--color-border) bg-(--color-surface) p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-accent-300 hover:shadow-lg hover:shadow-accent-500/10 dark:hover:border-accent-800">
-          <span class="grid h-10 w-10 place-items-center rounded-lg bg-accent-100 text-accent-700 transition-transform duration-300 group-hover:scale-110 dark:bg-accent-950/50 dark:text-accent-300">
-            <ex.icon size={18} />
-          </span>
-          <h3 class="mt-3 font-semibold">{ex.title}</h3>
-          <p class="mt-1 text-body-sm text-(--color-text-muted)">{ex.description}</p>
+  <section class={`${wrap} py-16 sm:py-24`}>
+    <h2 class="text-h2 font-semibold tracking-tight">Just need one thing done?</h2>
+    <p class="mt-3 max-w-xl text-body text-(--color-text-muted)">Each of these does a single job. Drop in a file, get the result.</p>
+    <div class="mt-10 grid gap-10 lg:grid-cols-[2fr_1fr]">
+      {(["video", "audio"] as ToolCategory[]).map((c) => (
+        <div>
+          <h3 class="border-b border-(--color-border) pb-3 text-body font-semibold">{categoryMeta[c].label}{c === "audio" && " and speech"}</h3>
+          <ul class={`mt-3 gap-x-8 ${c === "video" ? "sm:columns-2" : "sm:max-lg:columns-2"}`}>
+            {quick.filter((t) => t.category === c || (c === "audio" && t.category === "speech")).map((t) => (
+              <li class="break-inside-avoid"><a href={getToolPath(t)} class="block py-1.5 text-body-sm text-(--color-text-muted) underline-offset-4 hover:text-(--color-text) hover:underline">{t.name}</a></li>
+            ))}
+          </ul>
         </div>
       ))}
     </div>
   </section>
 
-  <section class="border-y border-(--color-border) bg-(--color-bg-subtle)">
-    <div class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-      <div class="flex items-end justify-between gap-4">
-        <div>
-          <h2 class="text-h3 font-bold tracking-tight">Popular tools</h2>
-          <p class="mt-1 text-body-sm text-(--color-text-muted)">
-            Background removal is one of {tools.length} — here are the tools people reach for most.
-          </p>
-        </div>
-        <a href="/tools" class="hidden shrink-0 text-body-sm font-semibold text-primary-600 hover:text-primary-700 sm:block"
-          >View all &rarr;</a
-        >
-      </div>
-      <div class="mt-6">
-        <ToolGrid client:load tools={featuredTools} showSearch={false} />
-      </div>
-    </div>
-  </section>
-
-  <section class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-    <div class="mx-auto max-w-2xl text-center">
-      <h2 class="text-h3 font-bold tracking-tight">Built to be fast, private, and simple</h2>
-      <p class="mt-3 text-body-sm text-(--color-text-muted)">
-        Most online editors upload your files to a server, make you wait, and stamp a watermark
-        on the result. Clipbench does it differently.
-      </p>
-    </div>
-    <div class="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-3">
-      <div class="group rounded-xl border border-(--color-border) bg-(--color-surface) p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
-        <span class="grid h-10 w-10 place-items-center rounded-lg bg-success-500/15 text-success-600 transition-transform duration-300 group-hover:scale-110">
-          <ShieldCheck size={20} />
-        </span>
-        <h3 class="mt-3 font-semibold">Private by design</h3>
-        <p class="mt-1 text-body-sm text-(--color-text-muted)">
-          Editing runs on your own device — your files aren't uploaded. Optional cloud AI features send only what you choose, and uploads are deleted within 24 hours.
+  <section class="border-t border-(--color-border)">
+    <div class={`${wrap} grid gap-10 py-16 sm:py-24 lg:grid-cols-2 lg:gap-16`}>
+      <div>
+        <h2 class="text-h3 font-semibold tracking-tight">Your files stay with you</h2>
+        <p class="mt-3 text-body text-(--color-text-muted)">
+          Editing and exporting happen on your own device, so there's no upload to wait for. Cloud AI is optional. It sends only what you choose, and uploads are deleted within 24 hours.
         </p>
       </div>
-      <div class="group rounded-xl border border-(--color-border) bg-(--color-surface) p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
-        <span class="grid h-10 w-10 place-items-center rounded-lg bg-primary-100 text-primary-600 transition-transform duration-300 group-hover:scale-110 dark:bg-primary-950 dark:text-primary-300">
-          <Zap size={20} />
-        </span>
-        <h3 class="mt-3 font-semibold">No waiting in line</h3>
-        <p class="mt-1 text-body-sm text-(--color-text-muted)">
-          No upload queue and no server load &mdash; processing starts the second you drop a
-          file.
+      <div>
+        <h2 class="text-h3 font-semibold tracking-tight">Free to edit, plans for cloud AI</h2>
+        <p class="mt-3 text-body text-(--color-text-muted)">
+          The editor and the tools cost nothing. Caption translation and AI scripts use credits: a few come with a free account, and plans start at ₹299 a month.
         </p>
-      </div>
-      <div class="group rounded-xl border border-(--color-border) bg-(--color-surface) p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
-        <span class="grid h-10 w-10 place-items-center rounded-lg bg-accent-100 text-accent-700 transition-transform duration-300 group-hover:scale-110 dark:bg-accent-950/50 dark:text-accent-300">
-          <Download size={20} />
-        </span>
-        <h3 class="mt-3 font-semibold">Download or share instantly</h3>
-        <p class="mt-1 text-body-sm text-(--color-text-muted)">
-          Save your export locally, or send it straight to another app with one tap.
-        </p>
+        <a href="/pricing" class="btn mt-5">See pricing</a>
       </div>
     </div>
-  </section>
-
-  <section class="relative mx-auto max-w-7xl overflow-hidden px-4 py-16 text-center sm:px-6 lg:px-8">
-    <div
-      class="pointer-events-none absolute inset-x-0 top-0 -z-10 mx-auto h-64 w-full max-w-2xl bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary-200/60 via-transparent to-transparent dark:from-primary-900/30"
-    >
-    </div>
-    <Clapperboard className="mx-auto text-primary-500" size={28} />
-    <h2 class="mt-4 text-h3 font-bold tracking-tight">Ready when you are</h2>
-    <p class="mx-auto mt-2 max-w-md text-body-sm text-(--color-text-muted)">
-      No sign-up required. Pick a tool and get started in seconds.
-    </p>
-    <a
-      href="/tools"
-      class="mt-6 inline-flex items-center rounded-md bg-primary-500 px-6 py-3 font-semibold text-white shadow-sm shadow-primary-500/30 transition-colors hover:bg-primary-600"
-    >
-      Explore all {tools.length} tools
-    </a>
   </section>
 </Layout>

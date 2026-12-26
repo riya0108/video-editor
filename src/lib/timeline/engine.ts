@@ -21,6 +21,7 @@ import { TimelineEditError } from "./errors";
 import type { Clip, ClipContent } from "./clip";
 import type { Track, TrackKind } from "./track";
 import * as ops from "./operations";
+import { describeEdit } from "./describe-edit";
 
 export type EditResult<TExtra extends object = object> =
   | ({ ok: true; timeline: TimelineModel } & TExtra)
@@ -43,6 +44,7 @@ export type EditResult<TExtra extends object = object> =
 export class TimelineEngine {
   private history: History<TimelineModel>;
   private _selection: Selection = createSelection();
+  private readonly labels = new WeakMap<TimelineModel, string>();
 
   constructor(frameRate: number, composition?: Partial<CompositionSettings>) {
     this.history = createHistory(createTimeline(frameRate, composition));
@@ -62,6 +64,23 @@ export class TimelineEngine {
 
   get canRedo(): boolean {
     return historyCanRedo(this.history);
+  }
+
+  /** Every undoable state in order, oldest first, named by the edit that produced it. `current` marks where the project is now. */
+  historyEntries(): { label: string; current: boolean }[] {
+    const all = [...this.history.past, this.history.present, ...this.history.future];
+    return all.map((state, i) => {
+      if (i === 0) return { label: "Start", current: this.history.past.length === 0 };
+      let label = this.labels.get(state);
+      if (!label) this.labels.set(state, (label = describeEdit(all[i - 1], state)));
+      return { label, current: i === this.history.past.length };
+    });
+  }
+
+  /** Steps to one of historyEntries() by undoing or redoing as often as needed. */
+  goToHistory(index: number): void {
+    while (this.history.past.length > index && this.canUndo) this.undo();
+    while (this.history.past.length < index && this.canRedo) this.redo();
   }
 
   /** Replaces the whole project (e.g. after deserializeTimeline) as a fresh history baseline with an empty selection. */
@@ -286,6 +305,10 @@ export class TimelineEngine {
 
   setCaptionSpeaker(clipId: string, speaker: string | null): EditResult {
     return this.runVoid(() => ops.setCaptionSpeaker(this.timeline, clipId, speaker));
+  }
+
+  setCaptionEmphasis(clipId: string, index: number | null): EditResult {
+    return this.runVoid(() => ops.setCaptionEmphasis(this.timeline, clipId, index));
   }
 
   setCaptionWords(clipId: string, words: readonly CaptionWordTiming[] | null): EditResult {

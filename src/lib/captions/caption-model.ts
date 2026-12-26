@@ -58,6 +58,14 @@ export interface CaptionStyleSettings {
    */
   highlightColor?: string;
   animation?: string;
+  /** Word-by-word design (caption-designs.ts); replaces the plain text block and `animation`. In a design, letterSpacing is % of the font size. */
+  design?: string;
+  /** Second accent colour, for designs that have one. */
+  highlightColor2?: string;
+  /** Designs with a big layer: its centre as a fraction of the height (absent = the design's own place). */
+  backdropY?: number;
+  /** "Behind" design: plain colour instead of inverting the picture inside the letters. */
+  backdropSolid?: boolean;
 }
 
 export interface CaptionTrackSettings {
@@ -68,6 +76,8 @@ export interface CaptionTrackSettings {
   language?: string;
   /** Optional color per speaker name — overrides style.color for that speaker's segments. */
   speakerColors?: Record<string, string>;
+  /** Person cutouts (matte source ids) for the clips under these captions: lets a design put its big word BEHIND the person. */
+  cutouts?: string[];
 }
 
 export const DEFAULT_CAPTION_STYLE_SETTINGS: Readonly<CaptionStyleSettings> = Object.freeze({
@@ -116,6 +126,13 @@ export const CAPTION_PRESETS: readonly CaptionPreset[] = [
   P("news", "News lower third", { textAlign: "left", x: 0.06, y: 0.86, anchor: "bottom", backgroundColor: "#1d4ed8", backgroundOpacity: 0.95, borderRadius: 0, maxWidth: 0.6, fontSize: 48 }),
   P("top", "Top caption", { y: 0.08, anchor: "top" }),
   P("karaoke-ready", "Karaoke-ready", { background: false, stroke: true, strokeWidth: 6, fontSize: 72, uppercase: true, highlightColor: "#facc15", fontWeight: 900 }),
+  // Word-by-word designs (caption-designs.ts).
+  P("headline-box", "Headline box", { design: "headline", fontFamily: "mono", fontWeight: 600, fontSize: 40, letterSpacing: 7, uppercase: true, textAlign: "left", background: false, highlightColor: "#ff2d00", highlightColor2: "#00e5ff", x: 0.07, y: 0.72, anchor: "middle", maxWidth: 0.86 }),
+  P("price-tags", "Tag pop", { design: "tags", fontFamily: "poppins", fontWeight: 900, italic: true, fontSize: 62, uppercase: true, textAlign: "left", backgroundColor: "#ff2311", backgroundOpacity: 1, highlightColor: "#e8ff00", x: 0.055, y: 0.7, anchor: "middle", maxWidth: 0.86 }),
+  P("word-stack", "Word stack", { design: "stack", fontWeight: 700, fontSize: 122, letterSpacing: -5.5, lineHeight: 0.84, textAlign: "left", background: false, highlightColor: "#ffffff", x: 0.05, y: 0.6, anchor: "middle", maxWidth: 0.9 }),
+  P("behind-you", "Behind you", { design: "behind", fontFamily: "archivo-black", fontWeight: 400, fontSize: 52, letterSpacing: -3, lineHeight: 1, background: false, highlightColor: "#ffffff", y: 0.71, anchor: "middle", maxWidth: 0.74 }),
+  P("countdown", "Count it out", { design: "list", fontFamily: "archivo-black", fontWeight: 400, fontSize: 62, uppercase: true, textAlign: "left", background: false, highlightColor: "#ffe600", highlightColor2: "#ff2d14", x: 0.07, y: 0.67, anchor: "middle", maxWidth: 0.8 }),
+  P("focus-pull", "Focus pull", { design: "focus", fontWeight: 700, fontSize: 84, letterSpacing: -5, color: "#ffee00", background: false, y: 0.56, anchor: "middle", maxWidth: 0.9 }),
   // Animated templates (caption-animation.ts renders `animation`).
   P("punchy", "Punchy", { fontFamily: "anton", fontSize: 120, fontWeight: 400, uppercase: true, color: "#facc15", background: false, stroke: true, strokeWidth: 10, y: 0.62, anchor: "middle", maxWidth: 0.8, animation: "word-single" }),
   P("word-pop", "Word pop", { fontFamily: "montserrat", fontSize: 76, fontWeight: 700, uppercase: true, background: false, stroke: true, strokeWidth: 7, y: 0.7, anchor: "middle", maxWidth: 0.75, animation: "word-reveal" }),
@@ -172,6 +189,10 @@ export function normalizeCaptionStyle(raw: unknown): CaptionStyleSettings {
   };
   if (typeof r.highlightColor === "string" && HEX.test(r.highlightColor)) out.highlightColor = r.highlightColor.toLowerCase();
   if (typeof r.animation === "string") out.animation = r.animation;
+  if (typeof r.design === "string" && r.design) out.design = r.design;
+  if (typeof r.highlightColor2 === "string" && HEX.test(r.highlightColor2)) out.highlightColor2 = r.highlightColor2.toLowerCase();
+  if (typeof r.backdropY === "number" && Number.isFinite(r.backdropY)) out.backdropY = Math.min(1, Math.max(0, r.backdropY));
+  if (r.backdropSolid === true) out.backdropSolid = true;
   return out;
 }
 
@@ -184,6 +205,10 @@ export function normalizeCaptionTrackSettings(raw: unknown): CaptionTrackSetting
     const sc: Record<string, string> = {};
     for (const [k, v] of Object.entries(r.speakerColors as Record<string, unknown>)) if (typeof v === "string" && HEX.test(v)) sc[k] = v.toLowerCase();
     if (Object.keys(sc).length) out.speakerColors = sc;
+  }
+  if (Array.isArray(r.cutouts)) {
+    const ids = [...new Set(r.cutouts.filter((c): c is string => typeof c === "string" && c.length > 0))];
+    if (ids.length) out.cutouts = ids;
   }
   return out;
 }

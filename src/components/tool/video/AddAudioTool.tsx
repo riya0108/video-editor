@@ -8,6 +8,7 @@ import ToolSplitLayout from "../ToolSplitLayout";
 import ToolPanelSection from "../ToolPanelSection";
 import SimplePreviewStage from "./SimplePreviewStage";
 import { useVideoFile } from "../../../lib/hooks/useVideoFile";
+import { probeHasAudio } from "../../../lib/ffmpeg/engine";
 import { useFfmpegExport } from "../../../lib/hooks/useFfmpegExport";
 import { useMediaRecorder } from "../../../lib/hooks/useMediaRecorder";
 import { stopAllTracks } from "../../../lib/media/mix-audio";
@@ -22,6 +23,7 @@ import {
   stripExtension,
 } from "../../../lib/ffmpeg/format";
 import { formatTime } from "../../../lib/time";
+import { AAC_ARGS, H264_ARGS } from "../../../lib/ffmpeg/encode-args";
 
 // "Duck" is the dubbing case: the new track is a spoken-word replacement
 // (voiceover/dub) that should read clearly, with the original audio kept
@@ -92,59 +94,15 @@ export default function AddAudioTool() {
     const audioName = `audio.${audioExt}`;
     const outputName = "output.mp4";
 
-    const args =
-      mode === "replace"
-        ? [
-            "-i",
-            inputName,
-            "-i",
-            audioName,
-            "-map",
-            "0:v",
-            "-map",
-            "1:a",
-            "-c:v",
-            "copy",
-            "-c:a",
-            "aac",
-            "-shortest",
-            outputName,
-          ]
-        : mode === "duck"
-          ? [
-              "-i",
-              inputName,
-              "-i",
-              audioName,
-              "-filter_complex",
-              `[0:a]volume=${DUCK_LEVEL}[ducked];[ducked][1:a]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]`,
-              "-map",
-              "0:v",
-              "-map",
-              "[a]",
-              "-c:v",
-              "copy",
-              "-c:a",
-              "aac",
-              outputName,
-            ]
-          : [
-              "-i",
-              inputName,
-              "-i",
-              audioName,
-              "-filter_complex",
-              "[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2[a]",
-              "-map",
-              "0:v",
-              "-map",
-              "[a]",
-              "-c:v",
-              "copy",
-              "-c:a",
-              "aac",
-              outputName,
-            ];
+    // The result is always exactly as long as the video: shorter music is followed by silence (never a cut-off video),
+    // longer music stops with the picture.
+    const music = "[1:a]aresample=48000,apad";
+    const hasOwnSound = mode !== "replace" && (await probeHasAudio(video.file, `probe.${ext}`).catch(() => true));
+    const filter =
+      !hasOwnSound
+        ? `${music}[a]`
+        : `[0:a]aresample=48000${mode === "duck" ? `,volume=${DUCK_LEVEL}` : ""}[original];${music}[added];[original][added]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=0[a]`;
+    const args = ["-i", inputName, "-i", audioName, "-filter_complex", filter, "-map", "0:v", "-map", "[a]", ...(ext === "webm" || ext === "mkv" ? H264_ARGS : ["-c:v", "copy"]), ...AAC_ARGS, "-t", String(video.duration), outputName];
 
     await exportState.run(
       {
@@ -254,7 +212,7 @@ export default function AddAudioTool() {
                     onClick={() => setMode("replace")}
                     className={`flex-1 rounded px-3 py-1.5 text-body-sm font-medium transition-colors ${
                       mode === "replace"
-                        ? "bg-primary-500 text-white"
+                        ? "bg-primary-600 text-white"
                         : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                     }`}
                   >
@@ -265,7 +223,7 @@ export default function AddAudioTool() {
                     onClick={() => setMode("mix")}
                     className={`flex-1 rounded px-3 py-1.5 text-body-sm font-medium transition-colors ${
                       mode === "mix"
-                        ? "bg-primary-500 text-white"
+                        ? "bg-primary-600 text-white"
                         : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                     }`}
                   >
@@ -276,7 +234,7 @@ export default function AddAudioTool() {
                     onClick={() => setMode("duck")}
                     className={`flex-1 rounded px-3 py-1.5 text-body-sm font-medium transition-colors ${
                       mode === "duck"
-                        ? "bg-primary-500 text-white"
+                        ? "bg-primary-600 text-white"
                         : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                     }`}
                   >
@@ -317,7 +275,7 @@ export default function AddAudioTool() {
             type="button"
             disabled={exportState.isProcessing || !audioFile}
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Music size={16} />
             {exportState.isProcessing ? "Adding audio…" : "Add audio"}

@@ -17,6 +17,7 @@ import {
 } from "../../../lib/ffmpeg/format";
 import { evenRound } from "../../../lib/geometry";
 import { applyResizeCanvas, DEFAULT_RESIZE_SETTINGS, type ResizeCanvasSettings } from "../../../lib/ffmpeg/resize-canvas-filter";
+import { AAC_ARGS, H264_ARGS, mp4AudioArgs } from "../../../lib/ffmpeg/encode-args";
 
 const DEFAULT_RECT: FractionRect = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
 
@@ -76,16 +77,8 @@ export default function CropVideoTool() {
           "1",
           "-filter_complex_threads",
           "1",
-          "-c:v",
-          "libx264",
-          "-threads",
-          "1",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-c:a",
-          resize.enabled ? "aac" : "copy",
+          ...H264_ARGS,
+          ...(resize.enabled ? AAC_ARGS : mp4AudioArgs(ext)),
           outputName,
         ],
         outputName,
@@ -166,7 +159,7 @@ export default function CropVideoTool() {
               !!video.metadataError
             }
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Crop size={16} />
             {exportState.isProcessing

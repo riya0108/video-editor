@@ -13,6 +13,7 @@ import {
   AUDIO_EXT_MIME,
 } from "../../../lib/ffmpeg/format";
 import { atempoChain } from "../../../lib/ffmpeg/audio-filters";
+import { audioArgsFor } from "../../../lib/ffmpeg/encode-args";
 
 const PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -30,7 +31,7 @@ export default function AudioSpeedTool() {
     await exportState.run(
       {
         inputs: [{ name: inputName, data: audio.file }],
-        args: ["-i", inputName, "-af", atempoChain(speed), outputName],
+        args: ["-i", inputName, "-af", atempoChain(speed), ...audioArgsFor(ext), outputName],
         outputName,
         outputMimeType: AUDIO_EXT_MIME[ext] ?? audio.file.type ?? "audio/mpeg",
       },
@@ -86,7 +87,7 @@ export default function AudioSpeedTool() {
               onClick={() => setSpeed(p)}
               className={`rounded-full border px-4 py-1.5 text-body-sm font-semibold transition-colors ${
                 speed === p
-                  ? "border-primary-500 bg-primary-500 text-white"
+                  ? "border-primary-500 bg-primary-600 text-white"
                   : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong) hover:text-(--color-text)"
               }`}
             >
@@ -121,7 +122,7 @@ export default function AudioSpeedTool() {
           type="button"
           disabled={exportState.isProcessing || speed === 1}
           onClick={handleExport}
-          className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Gauge size={16} />
           {exportState.isProcessing ? "Processing…" : "Change speed"}

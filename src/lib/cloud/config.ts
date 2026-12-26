@@ -42,8 +42,17 @@ export function cloudConfig(): CloudConfig {
     signupCredits: int(serverEnv("CLOUD_SIGNUP_CREDITS"), SIGNUP_CREDITS),
     maxActiveJobs: int(serverEnv("CLOUD_MAX_ACTIVE_JOBS"), 2),
     devFeatures: serverEnv("PUBLIC_CLOUD_DEV_FEATURES") === "true",
-    worker: serverEnv("CLOUD_WORKER") === "off" ? "off" : "inline",
+    worker: workerMode(serverEnv("CLOUD_WORKER"), process.env.NODE_ENV),
   };
+}
+
+/**
+ * Only the deployed server (NODE_ENV=production, set in the Dockerfile) runs jobs unless told otherwise: a copy of the
+ * site on a developer's computer shares the live queue and would take customers' jobs.
+ */
+export function workerMode(setting: string | undefined, nodeEnv: string | undefined): "inline" | "off" {
+  if (setting === "off") return "off";
+  return setting === "on" || nodeEnv === "production" ? "inline" : "off";
 }
 
 /** What's missing for the cloud features to work at all (shown on the admin page and in /api/cloud/me). */

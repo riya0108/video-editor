@@ -12,6 +12,7 @@ import {
   stripExtension,
   AUDIO_EXT_MIME,
 } from "../../../lib/ffmpeg/format";
+import { audioArgsFor } from "../../../lib/ffmpeg/encode-args";
 
 const BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
@@ -50,7 +51,7 @@ export default function EqualizerTool() {
     await exportState.run(
       {
         inputs: [{ name: inputName, data: audio.file }],
-        args: ["-i", inputName, "-af", filter, outputName],
+        args: ["-i", inputName, "-af", filter, ...audioArgsFor(ext), outputName],
         outputName,
         outputMimeType: AUDIO_EXT_MIME[ext] ?? audio.file.type ?? "audio/mpeg",
       },
@@ -162,7 +163,7 @@ export default function EqualizerTool() {
           type="button"
           disabled={exportState.isProcessing || !hasChanges}
           onClick={handleExport}
-          className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <SlidersHorizontal size={16} />
           {exportState.isProcessing ? "Processing…" : "Apply equalizer"}

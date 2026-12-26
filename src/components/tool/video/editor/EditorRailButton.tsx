@@ -21,7 +21,7 @@ export default function EditorRailButton({
       aria-pressed={active}
       className={`relative flex w-full shrink-0 flex-col items-center gap-1 rounded-xl px-1 py-3 text-center transition-colors md:px-1.5 ${
         active
-          ? "bg-primary-500 text-white shadow-sm"
+          ? "bg-primary-600 text-white shadow-sm"
           : "text-(--color-text-muted) hover:bg-(--color-bg-subtle) hover:text-(--color-text)"
       }`}
       style={{ minWidth: 64 }}

@@ -183,7 +183,7 @@ export default function TranscribeTool() {
       onClick={() => setMode(id)}
       className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-body-sm font-semibold transition-colors ${
         mode === id
-          ? "bg-primary-500 text-white"
+          ? "bg-primary-600 text-white"
           : "text-(--color-text-muted) hover:bg-(--color-bg-subtle) hover:text-(--color-text)"
       }`}
     >
@@ -238,7 +238,7 @@ export default function TranscribeTool() {
                   type="button"
                   onClick={handleFetchLink}
                   disabled={isFetchingLink || !linkValue.trim()}
-                  className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Link2 size={15} />
                   {isFetchingLink ? "Fetching…" : "Fetch"}
@@ -314,7 +314,7 @@ export default function TranscribeTool() {
               type="button"
               disabled={isTranscribing}
               onClick={transcribe}
-              className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <FileText size={15} />
               {isTranscribing

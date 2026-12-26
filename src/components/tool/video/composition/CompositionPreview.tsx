@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Crop, Magnet, Maximize, Minimize, Minus, MousePointer2, Plus, Ruler, Scan } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useImperativeHandle } from "react";
+import { Magnet, Maximize, Minimize, Minus, Plus, Ruler, Scan } from "lucide-react";
 import type { Guide, TimelineModel } from "../../../../lib/timeline/model";
 import type { ClipVisual, ClipVisualPatch } from "../../../../lib/timeline/visual";
 import { applyVisualPatch, type TextStyle } from "../../../../lib/timeline/visual";
@@ -102,7 +102,7 @@ import {
  * ⌘/Ctrl+wheel or pinch.
  *
  * Keyboard (canvas focused): arrows move 1px (Shift 10px); Alt+↑/↓ scale
- * ±1% (Shift 10%); [ / ] rotate ∓1° (Shift 15°); H / V flip; C crop mode;
+ * ±1% (Shift 10%); [ / ] rotate ∓1° (Shift 15°); Shift+H / Shift+V flip; C crop mode;
  * Esc exits crop mode, then deselects; ⌘D duplicate; Delete removes; ⌘A
  * selects all; F fit, 1 = 100%, +/− zoom. Every key edit applies to the whole
  * selection.
@@ -147,6 +147,17 @@ export interface CompositionPreviewProps {
   onSafeZonePresetChange: (preset: SafeZonePreset) => void;
   initialQuality?: PreviewQuality;
   className?: string;
+  /** Lets the editor's menus and tool strip drive the view. Filled while mounted. */
+  apiRef?: { current: PreviewApi | null };
+  /** Hand drags the view, zoom clicks into it; anything else is the normal transform tool. */
+  tool?: "hand" | "zoom" | null;
+  /** The crop tool was switched on or off here (C, Escape, picking another layer). */
+  onModeChange?: (mode: TransformMode) => void;
+  /** A view option changed, so menus showing it can redraw. */
+  onViewChange?: () => void;
+  /** A tap on Space (a hold still pans). */
+  onTogglePlay?: () => void;
+  onContextMenu?: (e: React.MouseEvent, clipId: string | null) => void;
   /** MASK EDITING (Phase 13): show the selected layer's masks on the canvas with handles / draw mode. */
   maskEditing?: {
     clipId: string;
@@ -159,6 +170,29 @@ export interface CompositionPreviewProps {
     onCreatePath: (type: "polygon" | "freeform", layerPoints: MaskPoint[]) => void;
     onCancelDraw: () => void;
   } | null;
+}
+
+export interface PreviewApi {
+  readonly mode: TransformMode;
+  setMode: (mode: TransformMode) => void;
+  readonly snapping: boolean;
+  toggleSnapping: () => void;
+  readonly guides: boolean;
+  toggleGuides: () => void;
+  readonly rulers: boolean;
+  toggleRulers: () => void;
+  readonly fit: boolean;
+  fitView: () => void;
+  zoomTo: (zoom: number) => void;
+  zoomStep: (dir: 1 | -1) => void;
+  readonly quality: PreviewQuality;
+  setQuality: (q: PreviewQuality) => void;
+  fullscreen: () => void;
+  /** The composition as last drawn, without handles or guides. */
+  output: () => (CanvasImageSource & { width: number; height: number }) | null;
+  /** Counts redraws. */
+  version: () => number;
+  focus: () => void;
 }
 
 type ClipDrag = { clipId: string; start: ClipVisual; box: BoxSize; targets: SnapTargets | null; moved: boolean };
@@ -211,6 +245,12 @@ export default function CompositionPreview({
   initialQuality = "auto",
   className = "",
   maskEditing = null,
+  apiRef,
+  tool = null,
+  onModeChange,
+  onViewChange,
+  onTogglePlay,
+  onContextMenu,
 }: CompositionPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -225,6 +265,9 @@ export default function CompositionPreview({
   const [mode, setMode] = useState<TransformMode>("transform");
   const [snapping, setSnapping] = useState(true);
   const [showGuides, setShowGuides] = useState(true);
+  const [rulers, setRulers] = useState(true);
+  const renderCount = useRef(0);
+  const spaceTap = useRef<number | null>(null);
   const [draft, setDraft] = useState<Record<string, ClipVisual> | null>(null);
   const [guideDraft, setGuideDraft] = useState<{ guideId: string | null; axis: Guide["axis"]; position: number } | null>(null);
   const [snapLines, setSnapLines] = useState<SnapLine[]>([]);
@@ -256,14 +299,24 @@ export default function CompositionPreview({
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => setView({ width: entry.contentRect.width, height: entry.contentRect.height }));
     ro.observe(el);
-    colorsRef.current = { pasteboard: readCssColor(el, "--color-bg-subtle", "#e4e4e7"), accent: readCssColor(el, "--color-primary-500", "#6366f1") };
-    return () => ro.disconnect();
+    const colors = () => {
+      colorsRef.current = { pasteboard: readCssColor(el, "--studio-pasteboard", readCssColor(el, "--color-bg-subtle", "#e4e4e7")), accent: readCssColor(el, "--color-primary-500", "#6366f1") };
+      dirtyRef.current = true;
+    };
+    colors();
+    // Switching between the light and dark theme recolours the area around the picture straight away.
+    const theme = new MutationObserver(colors);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => {
+      ro.disconnect();
+      theme.disconnect();
+    };
   }, []);
 
   useEffect(() => {
     // Padding clears the rulers so a fitted composition is never under them.
-    if (fitMode && view.width > 0 && view.height > 0) setViewport(fitToScreen(comp, view, RULER_SIZE + 16));
-  }, [fitMode, view, comp.width, comp.height]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (fitMode && view.width > 0 && view.height > 0) setViewport(fitToScreen(comp, view, rulers ? RULER_SIZE + 16 : 16));
+  }, [fitMode, view, rulers, comp.width, comp.height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyViewport = useCallback(
     (next: ViewportState) => {
@@ -328,8 +381,8 @@ export default function CompositionPreview({
     }
     return o;
   }, [visualOverrides, draft, editingTextClipId, renderTimeline, frame, resolveCtx]);
-  const latest = useRef({ timeline: renderTimeline, frame, playing, quality, viewport, view, selectedClipIds, hoverId, overrides, mode, guides, showGuides, zones, snapLines, guideDraft, marquee, editing: editingTextClipId });
-  latest.current = { timeline: renderTimeline, frame, playing, quality, viewport, view, selectedClipIds, hoverId, overrides, mode, guides, showGuides, zones, snapLines, guideDraft, marquee, editing: editingTextClipId };
+  const latest = useRef({ timeline: renderTimeline, frame, playing, quality, viewport, view, selectedClipIds, hoverId, overrides, mode, guides, showGuides, zones, snapLines, guideDraft, marquee, rulers, editing: editingTextClipId });
+  latest.current = { timeline: renderTimeline, frame, playing, quality, viewport, view, selectedClipIds, hoverId, overrides, mode, guides, showGuides, zones, snapLines, guideDraft, marquee, rulers, editing: editingTextClipId };
   useEffect(() => {
     dirtyRef.current = true;
   });
@@ -366,6 +419,7 @@ export default function CompositionPreview({
 
       const result = renderer.render(s.timeline, s.frame, previewProfile(s.quality, s.viewport.zoom, dpr, s.playing), s.overrides);
       resolvedRef.current = result.resolved;
+      renderCount.current++;
       const byId = (id: string | null) => (id ? result.resolved.layers.find((l) => l.clipId === id) ?? null : null);
       const composition = { width: result.resolved.width, height: result.resolved.height };
       presentPreview(ctx, renderer.output, {
@@ -393,7 +447,7 @@ export default function CompositionPreview({
         highlightGuideId: s.guideDraft?.guideId ?? (s.guideDraft ? "__new__" : null),
         safeZones: s.zones,
         snapLines: s.snapLines,
-        rulers: true,
+        rulers: s.rulers,
       });
       const key = `${result.width}x${result.height}:${result.stats.skipped.length}`;
       if (key !== statsKey || ++statsTick % 30 === 0) {
@@ -426,7 +480,7 @@ export default function CompositionPreview({
       composition: comp,
       guides: showGuides ? timeline.guides : [],
       safeRects: zones.map((z) => z.rect),
-      layerBounds: (resolvedRef.current?.layers ?? []).filter((l) => !(Array.isArray(exclude) ? exclude.includes(l.clipId) : l.clipId === exclude)).map((l) => l.bounds),
+      layerBounds: (resolvedRef.current?.layers ?? []).filter((l) => !l.derivedFrom && !(Array.isArray(exclude) ? exclude.includes(l.clipId) : l.clipId === exclude)).map((l) => l.bounds),
     });
 
   /** Commits every changed member of a gesture as ONE edit (one undo step). Unchanged members — and a gesture that changed nothing — commit nothing. */
@@ -453,14 +507,16 @@ export default function CompositionPreview({
       }
     };
 
-    if (e.button === 1 || spaceHeld) {
+    if (e.button === 1 || spaceHeld || (tool === "hand" && e.button === 0)) {
+      spaceTap.current = null;
       dragRef.current = { type: "pan", lastX: e.clientX, lastY: e.clientY };
       return capture();
     }
     if (e.button !== 0) return;
+    if (tool === "zoom") return applyViewport(stepZoom(viewport, e.altKey ? -1 : 1, sp));
 
     // 1. Rulers -> new guide.
-    const ruler = hitRuler(sp);
+    const ruler = rulers ? hitRuler(sp) : null;
     if (ruler) {
       const axis = ruler === "top" ? "y" : "x";
       dragRef.current = { type: "guide", guideId: null, axis, position: axis === "x" ? cp.x : cp.y, targets: null };
@@ -529,8 +585,9 @@ export default function CompositionPreview({
   };
 
   const updateHoverCursor = (sp: Point) => {
-    if (spaceHeld) return setCursor("grab");
-    if (hitRuler(sp)) return setCursor(hitRuler(sp) === "top" ? "row-resize" : "col-resize");
+    if (spaceHeld || tool === "hand") return setCursor("grab");
+    if (tool === "zoom") return setCursor("zoom-in");
+    if (rulers && hitRuler(sp)) return setCursor(hitRuler(sp) === "top" ? "row-resize" : "col-resize");
     const sel = selectedLayer();
     if (sel && !isLocked(sel)) {
       const hit = hitSelectionHandle(selectionLayout(sel, viewport, mode), sp);
@@ -719,6 +776,34 @@ export default function CompositionPreview({
   const center = () => ({ x: view.width / 2, y: view.height / 2 });
   const zoomTo = (z: number) => applyViewport(centerAtZoom(comp, view, z));
 
+  useImperativeHandle(
+    apiRef,
+    () => ({
+      mode,
+      setMode,
+      snapping,
+      toggleSnapping: () => setSnapping((v) => !v),
+      guides: showGuides,
+      toggleGuides: () => setShowGuides((v) => !v),
+      rulers,
+      toggleRulers: () => setRulers((v) => !v),
+      fit: fitMode,
+      fitView: () => setFitMode(true),
+      zoomTo,
+      zoomStep: (dir) => applyViewport(stepZoom(viewport, dir, center())),
+      quality,
+      setQuality,
+      fullscreen: toggleFullscreen,
+      output: () => renderer.output as (CanvasImageSource & { width: number; height: number }) | null,
+      version: () => renderCount.current,
+      focus: () => containerRef.current?.focus({ preventScroll: true }),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode, snapping, showGuides, rulers, fitMode, quality, viewport, view, comp.width, comp.height, renderer],
+  );
+  useEffect(() => onModeChange?.(mode), [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onViewChange?.(), [snapping, showGuides, rulers, fitMode, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /**
    * Keyboard edits apply to every selected, unlocked, on-screen layer. They
    * accumulate into one draft while keys are held/repeated, then commit as
@@ -755,22 +840,23 @@ export default function CompositionPreview({
     }
     const step = e.shiftKey ? 10 : 1;
     if (e.key === " ") {
+      if (!e.repeat) spaceTap.current = performance.now();
       setSpaceHeld(true);
       setCursor("grab");
     } else if (e.key.startsWith("Arrow") && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       const f = 1 + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 0.1 : 0.01);
       keyEdit((v) => applyVisualPatch(v, { transform: { scaleX: Math.max(0.01, v.transform.scaleX * f), scaleY: Math.max(0.01, v.transform.scaleY * f) } }));
-    } else if (e.key.startsWith("Arrow")) {
+    } else if (e.key.startsWith("Arrow") && !e.altKey && selectedClipIds.length > 0) {
       const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
       const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
       keyEdit((v) => translateVisual(v, dx, dy));
     } else if (e.code === "BracketLeft" || e.code === "BracketRight") {
       const delta = (e.code === "BracketLeft" ? -1 : 1) * (e.shiftKey ? 15 : 1);
       keyEdit((v) => applyVisualPatch(v, { transform: { rotation: normalizeAngle(v.transform.rotation + delta) } }));
-    } else if ((e.key === "h" || e.key === "H") && !e.metaKey && !e.ctrlKey) {
+    } else if (e.key === "H" && e.shiftKey && !e.metaKey && !e.ctrlKey) {
       keyEdit((v) => applyVisualPatch(v, { transform: { flipX: !v.transform.flipX } }));
       flushKeyDraft();
-    } else if ((e.key === "v" || e.key === "V") && !e.metaKey && !e.ctrlKey) {
+    } else if (e.key === "V" && e.shiftKey && !e.metaKey && !e.ctrlKey) {
       keyEdit((v) => applyVisualPatch(v, { transform: { flipY: !v.transform.flipY } }));
       flushKeyDraft();
     } else if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey) {
@@ -781,13 +867,13 @@ export default function CompositionPreview({
     } else if ((e.metaKey || e.ctrlKey) && (e.key === "d" || e.key === "D")) {
       if (selectedClipIds.length > 0) onDuplicate?.([...selectedClipIds]);
     } else if ((e.metaKey || e.ctrlKey) && (e.key === "a" || e.key === "A")) {
-      onSelectionChange((resolvedRef.current?.layers ?? []).filter((l) => !isLocked(l)).map((l) => l.clipId));
-    } else if (e.key === "Delete" || e.key === "Backspace") {
+      onSelectionChange((resolvedRef.current?.layers ?? []).filter((l) => !l.derivedFrom && !isLocked(l)).map((l) => l.clipId));
+    } else if ((e.key === "Delete" || e.key === "Backspace") && !e.shiftKey) {
       if (selectedClipIds.length > 0) onDelete?.([...selectedClipIds]);
-    } else if (e.key === "f" || e.key === "F") setFitMode(true);
-    else if (e.key === "1") zoomTo(1);
-    else if (e.key === "+" || e.key === "=") applyViewport(stepZoom(viewport, 1, center()));
-    else if (e.key === "-") applyViewport(stepZoom(viewport, -1, center()));
+    } else if ((e.key === "f" || e.key === "F") && !e.metaKey && !e.ctrlKey) setFitMode(true);
+    else if (e.key === "1" && !e.altKey && !e.metaKey && !e.ctrlKey) zoomTo(1);
+    else if ((e.key === "+" || e.key === "=") && !e.metaKey && !e.ctrlKey) applyViewport(stepZoom(viewport, 1, center()));
+    else if (e.key === "-" && !e.metaKey && !e.ctrlKey) applyViewport(stepZoom(viewport, -1, center()));
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -795,6 +881,9 @@ export default function CompositionPreview({
 
   const onKeyUp = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === " ") {
+      // A tap plays, like everywhere else in the editor; holding it to drag the view doesn't.
+      if (spaceTap.current !== null && performance.now() - spaceTap.current < 300) onTogglePlay?.();
+      spaceTap.current = null;
       setSpaceHeld(false);
       setCursor("default");
     }
@@ -806,13 +895,13 @@ export default function CompositionPreview({
   const toggleBtn = (active: boolean) => `rounded p-1 ${active ? "bg-primary-500/15 text-primary-600 dark:text-primary-300" : "hover:bg-(--color-bg-subtle)"}`;
 
   return (
-    <div className={`relative flex min-h-0 flex-col overflow-hidden rounded-xl border border-(--color-border) bg-(--color-bg-subtle) ${fullscreen ? "h-screen w-screen rounded-none border-0" : ""} ${className}`}>
+    <div className={`relative flex min-h-0 flex-col overflow-hidden bg-(--studio-pasteboard,var(--color-bg-subtle)) ${fullscreen ? "h-screen w-screen rounded-none border-0" : ""} ${className}`}>
       <div
         ref={containerRef}
         tabIndex={0}
         role="application"
         aria-label="Composition preview canvas"
-        aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown [ ] H V C Escape F 1 + -"
+        aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown [ ] Shift+H Shift+V C Escape F 1 + -"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -829,6 +918,12 @@ export default function CompositionPreview({
           }
         }}
         onKeyUp={onKeyUp}
+        onContextMenu={(e) => {
+          if (!onContextMenu) return;
+          e.preventDefault();
+          const hit = resolvedRef.current ? hitTest(resolvedRef.current, toComp(screenPoint(e))) : null;
+          onContextMenu(e, hit?.clipId ?? null);
+        }}
         onBlur={() => {
           setSpaceHeld(false);
           flushKeyDraft();
@@ -879,14 +974,7 @@ export default function CompositionPreview({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1 border-t border-(--color-border) bg-(--color-surface) px-2 py-1.5 text-caption">
-        <button type="button" onClick={() => setMode("transform")} className={toggleBtn(mode === "transform")} aria-pressed={mode === "transform"} aria-label="Transform tool" title="Transform (move/scale/rotate)">
-          <MousePointer2 className="h-4 w-4" />
-        </button>
-        <button type="button" onClick={() => setMode("crop")} className={toggleBtn(mode === "crop")} aria-pressed={mode === "crop"} aria-label="Crop tool" title="Crop (C)">
-          <Crop className="h-4 w-4" />
-        </button>
-        <span className="mx-1 h-4 w-px bg-(--color-border)" />
+      <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-t border-(--color-border) bg-(--color-surface) px-1.5 text-[11px] whitespace-nowrap [&_svg]:h-3.5 [&_svg]:w-3.5">
         <button type="button" onClick={() => setSnapping((s) => !s)} className={toggleBtn(snapping)} aria-pressed={snapping} aria-label="Snapping" title="Snapping (hold ⌘/Ctrl to suspend)">
           <Magnet className="h-4 w-4" />
         </button>
@@ -946,7 +1034,7 @@ export default function CompositionPreview({
           </select>
         </label>
         {stats && (
-          <span className="ml-1 tabular-nums text-(--color-text-faint)" data-testid="preview-stats">
+          <span className="ml-1 hidden font-mono text-[10px] text-(--color-text-faint) 2xl:inline" data-testid="preview-stats">
             {stats.width}×{stats.height} ({formatScale(stats.scale)}) · {comp.width}×{comp.height} comp · {stats.renderMs.toFixed(1)} ms
             {stats.stats.skipped.length > 0 && ` · ${stats.stats.skipped.length} loading`}
           </span>

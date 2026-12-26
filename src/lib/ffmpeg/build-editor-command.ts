@@ -6,13 +6,14 @@ import {
 import { evenRound, evenFloor } from "../geometry";
 import { toFfmpegTimestamp } from "../time";
 import { escapeDrawtext } from "./drawtext";
+import { CAPTION_LIST_ARGS, captionPictures, drawTextPicture, needsTextPicture } from "./text-picture";
 import { freeOverlayExprs } from "./overlay-position";
 import { getTextFont } from "./fonts";
 import { positionExprs, type ContentBox } from "./text-position";
 import { VOICE_REMOVER_FILTER, noiseReductionFilter, atempoChain } from "./audio-filters";
 import { resolveQualityTarget, upscaleFilter } from "./upscale-filter";
 import { planCutoutOverlay } from "./person-cutout-filter";
-import { appendDelogoWithClone, appendBlurPatch } from "./logo-removal";
+import { appendBlurPatch } from "./logo-removal";
 import { despillTypeFor as despillTypeForColor } from "./bg-removal-command";
 import { buildTrimConcatFilter, type KeepInterval } from "./build-trim-concat-filter";
 import { hasRealCuts, totalKeptDuration, remapWindow } from "./cuts";
@@ -35,6 +36,7 @@ import type {
   EditorQualityState,
 } from "./editor-state";
 import type { OverlayLayer } from "./overlay-layer";
+import { AAC_ARGS, H264_ARGS } from "./encode-args";
 
 const ANIM_DURATION = 0.6;
 const SLIDE_DISTANCE = 100;
@@ -154,6 +156,7 @@ export async function buildEditorCommand(state: BuildEditorCommandInput): Promis
   // ---- Remove logo (before crop, so the box the user drew against the
   // original preview still points at the right pixels). ----
   if (state.logo.enabled && state.logo.regions.length > 0) {
+    // At least 1 on the left and top: delogo needs a pixel outside the box on every side.
     // x/y clamped to leave room for a minimum 2px box plus a small edge
     // margin, w/h floored against whatever room is left. This build's
     // delogo rejects a box that even just touches the frame edge ("Logo
@@ -163,8 +166,8 @@ export async function buildEditorCommand(state: BuildEditorCommandInput): Promis
     // an empty output.
     const EDGE_MARGIN = 2;
     const boxes = state.logo.regions.map((region) => {
-      const x = Math.min(evenRound(region.rect.x * currentW), currentW - EDGE_MARGIN - 2);
-      const y = Math.min(evenRound(region.rect.y * currentH), currentH - EDGE_MARGIN - 2);
+      const x = Math.max(1, Math.min(evenRound(region.rect.x * currentW), currentW - EDGE_MARGIN - 2));
+      const y = Math.max(1, Math.min(evenRound(region.rect.y * currentH), currentH - EDGE_MARGIN - 2));
       const w = evenFloor(Math.min(currentW - EDGE_MARGIN - x, region.rect.w * currentW));
       const h = evenFloor(Math.min(currentH - EDGE_MARGIN - y, region.rect.h * currentH));
       return { x, y, w, h };
@@ -184,19 +187,9 @@ export async function buildEditorCommand(state: BuildEditorCommandInput): Promis
           () => newLabel("v"),
         );
       } else {
-        vLabel = appendDelogoWithClone(
-          filters,
-          vLabel,
-          box.x,
-          box.y,
-          box.w,
-          box.h,
-          boxes.filter((b) => b !== box),
-          currentW,
-          currentH,
-          "",
-          () => newLabel("v"),
-        );
+        const out = newLabel("v");
+        filters.push(`[${vLabel}]delogo=x=${box.x}:y=${box.y}:w=${box.w}:h=${box.h}[${out}]`);
+        vLabel = out;
       }
     }
   }
@@ -379,6 +372,21 @@ export async function buildEditorCommand(state: BuildEditorCommandInput): Promis
     } catch {
       // Fall back to whatever's already loaded; fit measurements will just be less accurate.
     }
+    // "Behind the person" lays the person, cut out of the video as it was before the captions, back on top.
+    const cutoutPlan =
+      state.captions.style.occludeByPerson && state.personCutoutFrames.length > 0
+        ? await planCutoutOverlay({ frames: state.personCutoutFrames, timeOffset: state.trimStart, windowEnd: trimmedDuration, targetWidth: currentW, targetHeight: currentH })
+        : null;
+    let personSource: string | null = null;
+    if (cutoutPlan) {
+      const base = newLabel("v");
+      personSource = newLabel("v");
+      filters.push(`[${vLabel}]split=2[${base}][${personSource}]`);
+      vLabel = base;
+    }
+    const pictures = remapped.some((c) => needsTextPicture(c.text))
+      ? await captionPictures(remapped, state.captions.style, font.cssFontFamily, currentW, currentH, contentBox)
+      : null;
     const capFilter = buildCaptionsFilter(
       remapped,
       state.captions.style,
@@ -388,36 +396,28 @@ export async function buildEditorCommand(state: BuildEditorCommandInput): Promis
       { videoWidth: contentBox.w, fontCssFamily: font.cssFontFamily, emphasisFontCssFamily },
       contentBox,
     );
-    if (capFilter) {
+    if (pictures) {
+      const { listName } = pictures;
+      inputs.push(...pictures.inputs.filter((i) => i.name !== listName));
+      const idx = addFileInput(listName, pictures.inputs.find((i) => i.name === listName)!.data, CAPTION_LIST_ARGS);
+      const out = newLabel("v");
+      filters.push(`[${vLabel}][${idx}:v]overlay=0:0[${out}]`);
+      vLabel = out;
+    } else if (capFilter) {
       const out = newLabel("v");
       filters.push(`[${vLabel}]${capFilter}[${out}]`);
       vLabel = out;
     }
 
-    // Known limitation: unlike captions/overlays above, the person-cutout
-    // overlay's frame timing isn't remapped through cuts — occludeByPerson
-    // combined with a mid-clip cut can drift out of sync with the subject
-    // after the cut point. Narrow, secondary combination; not worth the
-    // added complexity of teaching planCutoutOverlay about compacted time.
-    if (state.captions.style.occludeByPerson && state.personCutoutFrames.length > 0) {
-      const plan = planCutoutOverlay({
-        frames: state.personCutoutFrames,
-        timeOffset: state.trimStart,
-        windowStart: 0,
-        windowEnd: trimmedDuration,
-        targetWidth: currentW,
-        targetHeight: currentH,
-      });
-      if (plan) {
-        let firstCutoutIdx = -1;
-        for (const cutout of plan.inputs) {
-          const idx = addFileInput(cutout.name, cutout.data, ["-loop", "1"]);
-          if (firstCutoutIdx === -1) firstCutoutIdx = idx;
-        }
-        const { filters: overlayFilters, outLabel } = plan.buildFilters(firstCutoutIdx, vLabel, newLabel);
-        filters.push(...overlayFilters);
-        vLabel = outLabel;
-      }
+    // Known limitation: the person cutout's timing isn't remapped through mid-clip cuts, so it can drift after one.
+    if (cutoutPlan && personSource) {
+      const maskIndex = inputCount++;
+      inputArgs.push("-threads", "1", ...cutoutPlan.inputArgs);
+      inputs.push(...cutoutPlan.inputs);
+      const cutout = cutoutPlan.cutOut(filters, maskIndex, personSource, newLabel);
+      const out = newLabel("v");
+      filters.push(`[${vLabel}][${cutout}]overlay=0:0[${out}]`);
+      vLabel = out;
     }
   }
 
@@ -549,7 +549,33 @@ export async function buildEditorCommand(state: BuildEditorCommandInput): Promis
     }
 
     const out = newLabel("v");
-    filters.push(`[${vLabel}]${drawtextParts.join(":")}[${out}]`);
+    if (needsTextPicture(rawText)) {
+      const picture = await drawTextPicture(
+        rawText,
+        {
+          cssFontFamily: font.cssFontFamily,
+          weight: 400,
+          fontSize: state.text.fontSize,
+          colors: [state.text.color],
+          background: state.text.background ? { color: state.text.backgroundColor, opacity: state.text.backgroundOpacity } : undefined,
+          outline: state.text.outline ? { color: state.text.outlineColor, width: 3 } : undefined,
+          shadow: state.text.shadow ? { color: state.text.shadowColor } : undefined,
+          x: state.text.x,
+          y: state.text.y,
+        },
+        currentW,
+        currentH,
+        contentBox,
+      );
+      const idx = addFileInput("text.png", picture, ["-loop", "1"]);
+      const moving = newLabel("v");
+      const fadeSeconds = alphaExpr === "1" ? 0 : state.text.animation === "pop" ? 0.2 : D;
+      filters.push(`[${idx}:v]format=rgba${fadeSeconds ? `,fade=t=in:st=0:d=${fadeSeconds}:alpha=1` : ""}[${moving}]`);
+      // The picture is frame-sized with the text already in place, so only the animation's own movement is left.
+      filters.push(`[${vLabel}][${moving}]overlay=x=${finalXExpr.replace(xExpr, "0")}:y=${yExpr.replace(baseY, "0")}:shortest=1[${out}]`);
+    } else {
+      filters.push(`[${vLabel}]${drawtextParts.join(":")}[${out}]`);
+    }
     vLabel = out;
   }
   if (fontBlobEntry) inputs.push(fontBlobEntry);
@@ -629,7 +655,7 @@ export async function buildEditorCommand(state: BuildEditorCommandInput): Promis
     const mainVNorm = newLabel("v");
     filters.push(`[${vLabel}]fps=30,setsar=1[${mainVNorm}]`);
     const mainANorm = newLabel("a");
-    filters.push(`[${aLabel}]aformat=sample_rates=44100:channel_layouts=stereo[${mainANorm}]`);
+    filters.push(`[${aLabel}]aformat=sample_rates=48000:channel_layouts=stereo[${mainANorm}]`);
 
     let extraV: string;
     let extraA: string;
@@ -649,7 +675,7 @@ export async function buildEditorCommand(state: BuildEditorCommandInput): Promis
         `[${idx}:v]scale=${currentW}:${currentH}:force_original_aspect_ratio=decrease,pad=${currentW}:${currentH}:(ow-iw)/2:(oh-ih)/2,setsar=1,${tail}[${scaled}]`,
       );
       extraV = scaled;
-      const silentIdx = addLavfiInput(`anullsrc=r=44100:cl=stereo`, ["-t", dur.toFixed(2)]);
+      const silentIdx = addLavfiInput(`anullsrc=r=48000:cl=stereo`, ["-t", dur.toFixed(2)]);
       extraA = `${silentIdx}:a`;
     } else {
       const vidExt = guessVideoExtension(state.extraClip.file);
@@ -660,7 +686,7 @@ export async function buildEditorCommand(state: BuildEditorCommandInput): Promis
       );
       extraV = scaled;
       const aOut = newLabel("a");
-      filters.push(`[${idx}:a]aformat=sample_rates=44100:channel_layouts=stereo[${aOut}]`);
+      filters.push(`[${idx}:a]aformat=sample_rates=48000:channel_layouts=stereo[${aOut}]`);
       extraA = aOut;
     }
 
@@ -717,12 +743,12 @@ export async function buildEditorCommand(state: BuildEditorCommandInput): Promis
     // plays back natively — see bg-removal-command.ts's buildChromaRemovalCommand
     // for the fuller rationale (same environment, same choice) on why this
     // beats the other alpha-capable encoders available in this wasm build.
-    args.push("-pix_fmt", "yuva444p10le", "-c:v", "prores_ks", "-profile:v", "4444", "-threads", "1", "-c:a", "aac");
+    args.push("-pix_fmt", "yuva444p10le", "-c:v", "prores_ks", "-profile:v", "4444", "-threads", "1", ...AAC_ARGS);
     args.push("output.mov");
     return { inputs, args, outputName: "output.mov", outputMimeType: "video/quicktime" };
   }
 
-  args.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-threads", "1", "-c:a", "aac");
+  args.push(...H264_ARGS, ...AAC_ARGS);
   args.push("output.mp4");
 
   return { inputs, args, outputName: "output.mp4", outputMimeType: "video/mp4" };

@@ -1,4 +1,5 @@
 import { nextCaptionId, type CaptionCue, type CaptionWord } from "./types";
+import { detectSilences } from "../ai/features/silence";
 
 export type CaptionModelTier = "fast" | "balanced";
 
@@ -111,27 +112,44 @@ function wordsToCues(words: CaptionWord[]): CaptionCue[] {
 export interface TranscribeWordsResult {
   words: CaptionWord[];
   audioDuration: number;
+  /** The decoded sound, 16 kHz mono. */
+  audio: Float32Array;
 }
 
 /**
- * Splits a chunk's text into words and spreads the chunk's own [start, end]
- * window across them proportionally by character length. Whisper only gives
- * us per-chunk (phrase-level) timing here — see the note in transcribeWords
- * on why true per-word timestamps aren't available — so this is an even,
- * approximate stand-in rather than measured word timing.
+ * Splits a phrase into words with estimated times. Whisper only gives us the phrase's own [start, end] here (see
+ * transcribeWords), so its *spoken* time — the pauses in `silences` are skipped — is shared out by word length.
  */
-function interpolateWordTimestamps(text: string, start: number, end: number): CaptionWord[] {
+export function interpolateWordTimestamps(text: string, start: number, end: number, silences: { start: number; end: number }[] = []): CaptionWord[] {
   const wordTexts = text.trim().split(/\s+/).filter(Boolean);
   if (wordTexts.length === 0) return [];
-  const duration = Math.max(0, end - start);
-  const totalChars = wordTexts.reduce((sum, w) => sum + w.length, 0) || 1;
+  const spoken: { start: number; end: number }[] = [];
+  let from = start;
+  for (const s of silences) {
+    if (s.end <= from || s.start >= end) continue;
+    if (s.start > from) spoken.push({ start: from, end: s.start });
+    from = s.end;
+  }
+  if (from < end) spoken.push({ start: from, end });
+  if (spoken.length === 0) spoken.push({ start, end });
 
-  let cursor = start;
+  const total = spoken.reduce((sum, s) => sum + s.end - s.start, 0);
+  const chars = wordTexts.reduce((sum, w) => sum + w.length, 0);
+  /** The clock time after `t` seconds of speech; at a pause, its near side for a word's end and its far side for a start. */
+  const clock = (t: number, isStart: boolean): number => {
+    let left = t;
+    for (const [i, s] of spoken.entries()) {
+      const length = s.end - s.start;
+      if (left < length - 1e-6 || i === spoken.length - 1 || (!isStart && left <= length + 1e-6)) return Math.min(s.end, s.start + left);
+      left -= length;
+    }
+    return end;
+  };
+  let done = 0;
   return wordTexts.map((word) => {
-    const wordDuration = duration * (word.length / totalChars);
-    const wordStart = cursor;
-    cursor += wordDuration;
-    return { text: word, start: wordStart, end: cursor };
+    const wordStart = clock((done / chars) * total, true);
+    done += word.length;
+    return { text: word, start: wordStart, end: clock((done / chars) * total, false) };
   });
 }
 
@@ -187,6 +205,7 @@ export async function transcribeAudio16k(
   });
 
   const audioDuration = audio.length / 16000;
+  const pauses = detectSilences(audio, 16000, { minDuration: 0.25, padding: 0 }).ranges;
   const words: CaptionWord[] = [];
   for (const chunk of output.chunks ?? []) {
     const text = chunk.text.trim();
@@ -199,10 +218,10 @@ export async function transcribeAudio16k(
     const start = Math.min(rawStart, audioDuration);
     const rawEnd = chunk.timestamp[1] ?? Math.min(audioDuration, start + 0.5);
     const end = Math.min(Math.max(start, rawEnd), audioDuration);
-    words.push(...interpolateWordTimestamps(text, start, end));
+    words.push(...interpolateWordTimestamps(text, start, end, pauses));
   }
 
-  return { words, audioDuration };
+  return { words, audioDuration, audio };
 }
 
 /**

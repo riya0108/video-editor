@@ -77,7 +77,9 @@ export class FinalRenderer {
       await Promise.all(
         resolved.layers.map(async (layer) => {
           const px: LayerPixels = {};
-          if (layer.content.type === "media") {
+          if (layer.content.type === "media" && layer.derivedFrom) {
+            // The person drawn again over a caption's big word: the same decoded frame as its clip (filled in below).
+          } else if (layer.content.type === "media") {
             px.image = await this.provider.getExactFrame({ sourceId: layer.content.sourceId, sourceFrame: layer.content.sourceFrame, slotKey: layer.clipId });
           } else if (layer.content.type === "svg") {
             // Rasterized at exactly the output pixel size — vector-sharp in the export.
@@ -90,6 +92,7 @@ export class FinalRenderer {
           pixels.set(layer.clipId, px);
         }),
       );
+      for (const l of resolved.layers) if (l.derivedFrom && l.content.type === "media") pixels.get(l.clipId)!.image = pixels.get(l.derivedFrom)?.image;
     } catch (e) {
       throw new FinalRenderError(`Frame ${frame}: could not produce a layer's pixels (media frame or SVG) — ${(e as Error).message}`, frame);
     }
@@ -133,11 +136,14 @@ export class FinalRenderer {
     const pending: Promise<unknown>[] = [];
     for (const layer of resolved.layers) {
       if (layer.content.type !== "text") continue;
-      const font = cssFont(layer.content.style);
-      if (this.loadedFonts.has(font)) continue;
-      this.loadedFonts.add(font);
       const sample = layer.content.layout.lines.map((l) => l.text).join(" ");
-      pending.push(document.fonts.load(font, sample || "A"));
+      // Sizes don't matter for loading; designs change size with the word, so faces are tracked at one size.
+      const fonts = layer.content.runs ? new Set(layer.content.runs.map((r) => cssFont({ ...r.style, fontSize: 16 }))) : [cssFont(layer.content.style)];
+      for (const font of fonts) {
+        if (this.loadedFonts.has(font)) continue;
+        this.loadedFonts.add(font);
+        pending.push(document.fonts.load(font, sample || "A"));
+      }
     }
     if (pending.length === 0) return false;
     await Promise.all(pending);

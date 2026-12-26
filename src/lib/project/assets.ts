@@ -1,3 +1,4 @@
+import { cutoutMedia } from "../captions/timeline-bridge";
 import type { TimelineModel } from "../timeline/model";
 import { isTrimmableContent } from "../timeline/clip";
 import { sha256Hex } from "./bundle";
@@ -89,6 +90,13 @@ export function assetUsage(timeline: TimelineModel): Map<string, AssetUsage> {
     const src = c.content.source;
     if (src) use(src.sourceId, c.id, "media", isTrimmableContent(c.content) ? c.content.sourceOutFrame : 0, src.label);
     if (c.visual?.matte) use(c.visual.matte.sourceId, c.id, "matte", isTrimmableContent(c.content) ? c.content.sourceOutFrame : 0);
+  }
+  // Person cutouts of caption designs (big word behind the person) — kept while a clip still uses the media they were made from.
+  for (const t of Object.values(timeline.tracks)) {
+    for (const id of t.caption?.cutouts ?? []) {
+      const media = cutoutMedia(id);
+      if (media && out.has(media.sourceId)) use(id, t.clipIds[0] ?? t.id, "matte", 0);
+    }
   }
   return out;
 }

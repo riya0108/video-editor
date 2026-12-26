@@ -114,7 +114,7 @@ export default function AudioWaveform({
           type="button"
           onClick={togglePlay}
           aria-label={isPlaying ? "Pause" : "Play"}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-500 text-white transition-colors hover:bg-primary-600"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-600 text-white transition-colors hover:bg-primary-700"
         >
           {isPlaying ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
         </button>

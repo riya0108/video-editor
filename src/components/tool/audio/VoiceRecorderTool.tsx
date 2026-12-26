@@ -109,7 +109,7 @@ export default function VoiceRecorderTool() {
           <button
             type="button"
             onClick={() => openMic()}
-            className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-6 py-3 font-semibold text-white transition-colors hover:bg-primary-600"
+            className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-6 py-3 font-semibold text-white transition-colors hover:bg-primary-700"
           >
             <Mic size={16} />
             Enable microphone

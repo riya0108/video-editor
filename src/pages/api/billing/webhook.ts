@@ -7,8 +7,8 @@ import { createHash } from "node:crypto";
 import type { APIRoute } from "astro";
 import { applySubscription } from "../../../lib/billing/apply";
 import { getPack } from "../../../lib/billing/catalog";
-import { endSubscription, fetchSubscription, parseRazorpayEvent, razorpayConfig, verifyWebhookSignature } from "../../../lib/billing/razorpay";
-import { eventProcessed, getSubscription, grantCredits, markEventProcessed, recordPayment, upsertSubscription } from "../../../lib/cloud/db";
+import { cancelSubscription, endSubscription, fetchSubscription, parseRazorpayEvent, razorpayConfig, verifyWebhookSignature } from "../../../lib/billing/razorpay";
+import { clearNextPlan, eventProcessed, getBillingState, getSubscription, grantCredits, markEventProcessed, markOfferUsed, recordPayment, setNextPlan, upsertSubscription } from "../../../lib/cloud/db";
 import { json } from "../../../lib/cloud/http";
 import { clientKey, LIMITS, rateLimit, tooManyRequests } from "../../../lib/net/rate-limit";
 
@@ -31,10 +31,14 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     // Events can arrive out of order ("authenticated" after "charged"), so use the subscription as it is now, not the
     // snapshot in the event.
     const sub = event.payload?.subscription;
-    if (sub?.entity?.id && parseRazorpayEvent(event).kind === "subscription") sub.entity = await fetchSubscription(sub.entity.id);
+    const reported = parseRazorpayEvent(event);
+    if (sub?.entity?.id && reported.kind === "subscription") sub.entity = await fetchSubscription(sub.entity.id);
     const action = parseRazorpayEvent(event);
     if (action.kind === "subscription") {
-      await applySubscription(action, { getSubscription, upsertSubscription, recordPayment, endSubscription });
+      const deps = { getSubscription, getBillingState, upsertSubscription, setNextPlan, clearNextPlan, markOfferUsed, recordPayment, endSubscription, cancelSubscription };
+      // Cancelled within moments of paying for a reduced first month: give the paid month first, then cancel it.
+      if (reported.kind === "subscription" && reported.offer && action.status === "cancelled") await applySubscription(reported, deps);
+      await applySubscription(action, deps);
     } else if (action.kind === "pack") {
       await grantCredits({ userId: action.userId, source: "pack", ref: `razorpay:${action.orderId}`, credits: action.credits });
       await recordPayment({ provider: "razorpay", ref: action.orderId, userId: action.userId, kind: "pack", item: `${getPack(action.pack)?.credits ?? action.credits} credits`, amountMinor: action.amountMinor, currency: action.currency });

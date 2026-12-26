@@ -8,6 +8,7 @@ import ToolSplitLayout from "../ToolSplitLayout";
 import ToolPanelSection from "../ToolPanelSection";
 import SimplePreviewStage from "./SimplePreviewStage";
 import { useVideoFile } from "../../../lib/hooks/useVideoFile";
+import { probeHasAudio } from "../../../lib/ffmpeg/engine";
 import { useFfmpegExport } from "../../../lib/hooks/useFfmpegExport";
 import {
   guessVideoExtension,
@@ -15,6 +16,7 @@ import {
 } from "../../../lib/ffmpeg/format";
 import { atempoChain } from "../../../lib/ffmpeg/audio-filters";
 import { formatTime } from "../../../lib/time";
+import { AAC_ARGS, H264_ARGS } from "../../../lib/ffmpeg/encode-args";
 
 const PRESETS = [0.25, 0.5, 1, 1.5, 2, 4];
 
@@ -28,6 +30,7 @@ export default function VideoSpeedTool() {
     const ext = guessVideoExtension(video.file);
     const inputName = `input.${ext}`;
     const outputName = "output.mp4";
+    const hasAudio = await probeHasAudio(video.file, `probe.${ext}`).catch(() => true);
 
     await exportState.run(
       {
@@ -42,21 +45,11 @@ export default function VideoSpeedTool() {
           "-i",
           inputName,
           "-filter_complex",
-          `[0:v]setpts=PTS/${speed}[v];[0:a]${atempoChain(speed)}[a]`,
+          `[0:v]setpts=PTS/${speed}[v]${hasAudio ? `;[0:a]${atempoChain(speed)}[a]` : ""}`,
           "-map",
           "[v]",
-          "-map",
-          "[a]",
-          "-c:v",
-          "libx264",
-          "-threads",
-          "1",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-c:a",
-          "aac",
+          ...(hasAudio ? ["-map", "[a]", ...AAC_ARGS] : []),
+          ...H264_ARGS,
           outputName,
         ],
         outputName,
@@ -114,7 +107,7 @@ export default function VideoSpeedTool() {
                   onClick={() => setSpeed(p)}
                   className={`rounded-full border px-4 py-1.5 text-body-sm font-semibold transition-colors ${
                     speed === p
-                      ? "border-primary-500 bg-primary-500 text-white"
+                      ? "border-primary-500 bg-primary-600 text-white"
                       : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong) hover:text-(--color-text)"
                   }`}
                 >
@@ -157,7 +150,7 @@ export default function VideoSpeedTool() {
             type="button"
             disabled={exportState.isProcessing || speed === 1}
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Gauge size={16} />
             {exportState.isProcessing ? "Processing…" : "Change speed"}

@@ -4,6 +4,7 @@ import { parseHexColor } from "../color";
 import { planCutoutOverlay } from "./person-cutout-filter";
 import type { CutoutFrame } from "../captions/person-cutout";
 import type { BgReplaceMode, BgGradientDirection, ChromaSettings } from "../media/bg-removal-canvas";
+import { AAC_ARGS, H264_ARGS } from "./encode-args";
 
 /** Mirrors BgReplaceSettings but with export-time File references instead of live DOM elements. */
 export interface BgReplaceExportSettings {
@@ -86,7 +87,6 @@ function buildCommandShell(input: BgRemovalCommandInput) {
   const filters: string[] = [];
   const { width: W, height: H } = input;
   const trimmedDuration = Math.max(0, input.trimEnd - input.trimStart);
-  const durArg = (trimmedDuration + 1).toFixed(2);
   const mainExt = guessVideoExtension(input.file);
   const mainIndex = addFileInput(`input.${mainExt}`, input.file, [
     "-ss",
@@ -95,22 +95,20 @@ function buildCommandShell(input: BgRemovalCommandInput) {
     toFfmpegTimestamp(trimmedDuration),
   ]);
 
-  /** Builds the chosen replacement as its own full-size (W×H) video layer, returning its label. `blurSourceLabel` is a *raw, not-yet-consumed* stream reference — required for "blur" mode, which blurs that source in place of a separate asset. */
-  const buildBackgroundLayer = (blurSourceLabel: string): string => {
-    if (input.replace.mode === "transparent") {
-      // A fully transparent WxH canvas, same duration bound as the looped
-      // image/video branches below. The `format=yuva420p` has to be baked
-      // into the *same* lavfi source string — a `color` input's alpha gets
-      // silently flattened to opaque the moment it crosses into a separate
-      // `-filter_complex` step (verified empirically: chaining format here
-      // instead of as a later `[idx:v]format=...` filter is what actually
-      // keeps the alpha channel alive into the rest of the graph).
-      const idx = addLavfiInput(`color=c=0x00000000:s=${W}x${H}:d=${durArg},format=yuva420p`);
-      return `${idx}:v`;
-    }
+  /**
+   * The chosen replacement as a full-size layer. It is always painted over `baseLabel`, a copy of the source video, so the
+   * result keeps the source's own frame rate and length (a generated colour or a looped picture runs at 25 fps and would
+   * impose that on everything). Not for "transparent", which has no background.
+   */
+  const buildBackgroundLayer = (baseLabel: string): string => {
+    const out = newLabel("v");
+    const over = (label: string) => {
+      filters.push(`[${baseLabel}][${label}]overlay=0:0[${out}]`);
+      return out;
+    };
     if (input.replace.mode === "color") {
-      const idx = addLavfiInput(`color=c=${input.replace.color.replace("#", "0x")}:s=${W}x${H}:d=${durArg}`);
-      return `${idx}:v`;
+      filters.push(`[${baseLabel}]drawbox=x=0:y=0:w=iw:h=ih:color=${input.replace.color.replace("#", "0x")}:t=fill[${out}]`);
+      return out;
     }
     if (input.replace.mode === "gradient") {
       const from = parseHexColor(input.replace.gradientFrom);
@@ -122,42 +120,39 @@ function buildCommandShell(input: BgRemovalCommandInput) {
             ? "((X+Y)/(W+H))"
             : "(Y/H)";
       const expr = (c1: number, c2: number) => `${c1}+(${c2}-${c1})*${t}`;
-      const idx = addLavfiInput(`color=c=black:s=${W}x${H}:d=${durArg}`);
-      const out = newLabel("v");
-      filters.push(`[${idx}:v]geq=r='${expr(from.r, to.r)}':g='${expr(from.g, to.g)}':b='${expr(from.b, to.b)}'[${out}]`);
-      return out;
+      // One frame is enough: overlay repeats the last frame it got.
+      const idx = addLavfiInput(`color=c=black:s=${W}x${H}:r=25:d=0.04`);
+      const gradient = newLabel("v");
+      filters.push(`[${idx}:v]geq=r='${expr(from.r, to.r)}':g='${expr(from.g, to.g)}':b='${expr(from.b, to.b)}'[${gradient}]`);
+      return over(gradient);
     }
+    const cover = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
     if (input.replace.mode === "image" && input.replace.imageFile) {
-      const ext = guessImageExtension(input.replace.imageFile);
-      // Looped image inputs have no inherent duration — without an explicit
-      // bound here the filtergraph output never reaches EOF and ffmpeg.exec()
-      // hangs forever (progress stuck at 0%).
-      const idx = addFileInput(`bg.${ext}`, input.replace.imageFile, ["-loop", "1", "-t", durArg]);
-      const out = newLabel("v");
-      filters.push(`[${idx}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}[${out}]`);
-      return out;
+      const idx = addFileInput(`bg.${guessImageExtension(input.replace.imageFile)}`, input.replace.imageFile);
+      const picture = newLabel("v");
+      filters.push(`[${idx}:v]${cover}[${picture}]`);
+      return over(picture);
     }
     if (input.replace.mode === "video" && input.replace.videoFile) {
-      const ext = guessVideoExtension(input.replace.videoFile);
-      // Same unbounded-duration issue as the image branch above — a
-      // `-stream_loop -1` input loops forever without an explicit `-t`.
-      const idx = addFileInput(`bg.${ext}`, input.replace.videoFile, ["-stream_loop", "-1", "-t", durArg]);
-      const out = newLabel("v");
-      filters.push(`[${idx}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}[${out}]`);
-      return out;
+      // Looped without end, so it needs an explicit length or the export never finishes.
+      const idx = addFileInput(`bg.${guessVideoExtension(input.replace.videoFile)}`, input.replace.videoFile, ["-stream_loop", "-1", "-t", trimmedDuration.toFixed(3)]);
+      const clip = newLabel("v");
+      filters.push(`[${idx}:v]${cover}[${clip}]`);
+      return over(clip);
     }
-    // "blur" — only the AI-cutout path reaches this branch (the chroma path
-    // special-cases "blur" itself above, since colorkey also needs its own
-    // copy of the raw stream). No other consumer needs `blurSourceLabel`
-    // here, so blur it directly instead of splitting off a copy nothing
-    // reads — an unconsumed split output is a hard ffmpeg filtergraph error
-    // ("Filter split has an unconnected output"), not a silent no-op.
-    const out = newLabel("v");
-    filters.push(`[${blurSourceLabel}]avgblur=sizeX=40:sizeY=40[${out}]`);
+    filters.push(`[${baseLabel}]avgblur=sizeX=40:sizeY=40[${out}]`);
     return out;
   };
 
-  return { inputs, inputArgs, filters, newLabel, addFileInput, addLavfiInput, buildBackgroundLayer, mainIndex, W, H, durArg, trimmedDuration };
+  /** Copies of the source video: a stream can only be used once. */
+  const splitSource = (): [string, string] => {
+    const a = newLabel("v");
+    const b = newLabel("v");
+    filters.push(`[${mainIndex}:v]split=2[${a}][${b}]`);
+    return [a, b];
+  };
+
+  return { inputs, inputArgs, filters, newLabel, buildBackgroundLayer, splitSource, mainIndex, W, H, trimmedDuration, nextInputIndex: () => inputCount };
 }
 
 function finalizeArgs(
@@ -166,11 +161,12 @@ function finalizeArgs(
   mainIndex: number,
   finalV: string,
   alpha: boolean,
+  duration: number,
 ): { args: string[]; outputName: string; outputMimeType: string } {
   const args = [...inputArgs];
   if (filters.length > 0) args.push("-filter_complex", filters.join(";"));
   args.push("-map", `[${finalV}]`);
-  args.push("-map", `${mainIndex}:a?`);
+  args.push("-map", `${mainIndex}:a?`, "-t", duration.toFixed(3));
   // Mirrors the full Video Editor's export: this build's multithreaded
   // filter execution has a severe contention bug with colorkey (and related
   // per-pixel filters) that otherwise never completes.
@@ -194,37 +190,25 @@ function finalizeArgs(
     // RLE. No browser can preview a .mov inline either way (`canPlayType`
     // is empty for video/quicktime) — that's expected, matching how
     // reference tools like cutout.pro handle this same alpha-video gap.
-    args.push("-pix_fmt", "yuva444p10le", "-c:v", "prores_ks", "-profile:v", "4444", "-threads", "1", "-c:a", "aac");
+    args.push("-pix_fmt", "yuva444p10le", "-c:v", "prores_ks", "-profile:v", "4444", "-threads", "1", ...AAC_ARGS);
     args.push("output.mov");
     return { args, outputName: "output.mov", outputMimeType: "video/quicktime" };
   }
-  args.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-threads", "1", "-c:a", "aac");
+  args.push(...H264_ARGS, ...AAC_ARGS);
   args.push("output.mp4");
   return { args, outputName: "output.mp4", outputMimeType: "video/mp4" };
 }
 
 /** Green-screen mode: ffmpeg's `colorkey` cuts the subject out, then it's composited over the chosen background (or, in "transparent" mode, exported as-is with real alpha). */
 export function buildChromaRemovalCommand(input: BgRemovalCommandInput & { chroma: ChromaSettings }): BgRemovalCommandResult {
-  const { inputs, inputArgs, filters, newLabel, buildBackgroundLayer, mainIndex } = buildCommandShell(input);
-  const rawV = `${mainIndex}:v`;
+  const { inputs, inputArgs, filters, newLabel, buildBackgroundLayer, splitSource, mainIndex, trimmedDuration } = buildCommandShell(input);
   const alpha = isTransparentMode(input.replace.mode);
-
-  // "blur" needs the raw main stream split before colorkey consumes it (an
-  // unconsumed raw pad can only feed one filter chain); every other mode
-  // (including "transparent", which skips building a background layer
-  // entirely) leaves `rawV` as the sole consumer of the main stream.
-  let keySource = rawV;
+  let keySource = `${mainIndex}:v`;
   let bgLabel: string | null = null;
-  if (input.replace.mode === "blur") {
-    const split1 = newLabel("v");
-    const split2 = newLabel("v");
-    filters.push(`[${rawV}]split=2[${split1}][${split2}]`);
-    const blurOut = newLabel("v");
-    filters.push(`[${split1}]avgblur=sizeX=40:sizeY=40[${blurOut}]`);
-    bgLabel = blurOut;
-    keySource = split2;
-  } else if (!alpha) {
-    bgLabel = buildBackgroundLayer(rawV);
+  if (!alpha) {
+    const [base, subject] = splitSource();
+    bgLabel = buildBackgroundLayer(base);
+    keySource = subject;
   }
 
   // Pull the key first, *then* despill — despill on a saturated, pure key
@@ -254,58 +238,34 @@ export function buildChromaRemovalCommand(input: BgRemovalCommandInput & { chrom
     ? keyed
     : (() => {
         const composited = newLabel("v");
-        filters.push(`[${bgLabel}][${keyed}]overlay=shortest=1[${composited}]`);
+        filters.push(`[${bgLabel}][${keyed}]overlay=0:0[${composited}]`);
         return composited;
       })();
 
-  return { inputs, ...finalizeArgs(inputArgs, filters, mainIndex, finalLabel, alpha) };
+  return { inputs, ...finalizeArgs(inputArgs, filters, mainIndex, finalLabel, alpha, trimmedDuration) };
 }
 
-/**
- * AI ("no green screen") mode: a sampled chain of person-cutout frames
- * (already alpha-punched PNGs from `generatePersonCutouts`) overlaid on top
- * of the chosen background for their respective time windows — the same
- * `planCutoutOverlay` machinery the "behind a person" caption style uses,
- * just layered over a background instead of over caption text.
- */
-export function buildAiCutoutRemovalCommand(input: BgRemovalCommandInput & { cutoutFrames: CutoutFrame[] }): BgRemovalCommandResult {
-  const { inputs, inputArgs, filters, newLabel, addFileInput, buildBackgroundLayer, mainIndex, W, H, trimmedDuration } = buildCommandShell(input);
+/** AI ("no green screen") mode: the subject is cut out of the original video with per-frame masks and laid over the chosen background. */
+export async function buildAiCutoutRemovalCommand(input: BgRemovalCommandInput & { cutoutFrames: CutoutFrame[] }): Promise<BgRemovalCommandResult> {
+  const { inputs, inputArgs, filters, newLabel, buildBackgroundLayer, splitSource, mainIndex, W, H, trimmedDuration, nextInputIndex } = buildCommandShell(input);
   const alpha = isTransparentMode(input.replace.mode);
 
-  // "transparent" already builds its background layer as a real WxH alpha
-  // canvas (see buildCommandShell) — the overlay chain below is identical
-  // either way, it just ends up compositing onto transparency instead of an
-  // opaque layer.
-  const bgLabel = buildBackgroundLayer(`${mainIndex}:v`);
-
-  const plan = planCutoutOverlay({
-    frames: input.cutoutFrames,
-    timeOffset: input.trimStart,
-    windowStart: 0,
-    windowEnd: trimmedDuration,
-    targetWidth: W,
-    targetHeight: H,
-    preserveAlpha: alpha,
-  });
+  const plan = await planCutoutOverlay({ frames: input.cutoutFrames, timeOffset: input.trimStart, windowEnd: trimmedDuration, targetWidth: W, targetHeight: H });
   if (!plan) throw new Error("NO_SUBJECT");
 
-  let firstCutoutIdx = -1;
-  for (const cutout of plan.inputs) {
-    const idx = addFileInput(cutout.name, cutout.data, ["-loop", "1"]);
-    if (firstCutoutIdx === -1) firstCutoutIdx = idx;
+  let source = `${mainIndex}:v`;
+  let bgLabel: string | null = null;
+  if (!alpha) {
+    const [base, subject] = splitSource();
+    bgLabel = buildBackgroundLayer(base);
+    source = subject;
   }
-  const { filters: overlayFilters, outLabel } = plan.buildFilters(firstCutoutIdx, bgLabel, newLabel);
-  filters.push(...overlayFilters);
-
-  // Guarantee an alpha-capable pixel format reaches the encoder — overlay's
-  // own format negotiation is usually enough, but this makes it explicit
-  // rather than relying on it picking yuva420p on its own.
-  let finalLabel = outLabel;
-  if (alpha) {
-    const forced = newLabel("v");
-    filters.push(`[${outLabel}]format=yuva420p[${forced}]`);
-    finalLabel = forced;
-  }
-
-  return { inputs, ...finalizeArgs(inputArgs, filters, mainIndex, finalLabel, alpha) };
+  const maskIndex = nextInputIndex();
+  inputArgs.push("-threads", "1", ...plan.inputArgs);
+  inputs.push(...plan.inputs);
+  const cutout = plan.cutOut(filters, maskIndex, source, newLabel);
+  if (!bgLabel) return { inputs, ...finalizeArgs(inputArgs, filters, mainIndex, cutout, true, trimmedDuration) };
+  const out = newLabel("v");
+  filters.push(`[${bgLabel}][${cutout}]overlay=0:0[${out}]`);
+  return { inputs, ...finalizeArgs(inputArgs, filters, mainIndex, out, false, trimmedDuration) };
 }

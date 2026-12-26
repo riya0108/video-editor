@@ -1,3 +1,5 @@
+import { evenRound } from "../geometry";
+
 export type StabilizeStrength = "light" | "standard" | "strong";
 
 // deshake requires rx/ry to be exact multiples of 16.
@@ -20,14 +22,13 @@ const STABILIZE_PRESETS: Record<StabilizeStrength, { search: number; zoom: numbe
  * and rescales back up — a manual stand-in for vidstab's "zoom" parameter
  * that hides the wobbly, mirrored edges deshake leaves behind.
  */
-export function stabilizeFilter(strength: StabilizeStrength = "standard"): string {
+export function stabilizeFilter(strength: StabilizeStrength, width: number, height: number): string {
   const { search, zoom } = STABILIZE_PRESETS[strength];
   const keep = 1 - zoom;
   return [
     `deshake=rx=${search}:ry=${search}:edge=mirror:search=exhaustive`,
-    // libx264/yuv420p require even dimensions — round both stages independently
-    // rather than compounding a fractional crop into an odd rescale target.
+    // libx264/yuv420p require even dimensions.
     `crop=trunc(iw*${keep}/2)*2:trunc(ih*${keep}/2)*2`,
-    `scale=trunc(iw/${keep}/2)*2:trunc(ih/${keep}/2)*2:flags=lanczos`,
+    `scale=${evenRound(width)}:${evenRound(height)}:flags=lanczos,setsar=1`,
   ].join(",");
 }

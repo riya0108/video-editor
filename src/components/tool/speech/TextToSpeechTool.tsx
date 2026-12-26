@@ -196,7 +196,7 @@ export default function TextToSpeechTool() {
           type="button"
           onClick={() => setMode(id)}
           className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-caption font-medium transition-colors ${
-            mode === id ? "bg-primary-500 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
+            mode === id ? "bg-primary-600 text-white" : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
           }`}
         >
           <Icon size={13} />

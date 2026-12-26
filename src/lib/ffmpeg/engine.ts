@@ -1,5 +1,6 @@
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
+import { boundThreads } from "./encode-args";
 
 export type EngineLoadListener = (fraction: number) => void;
 export type RunProgressListener = (fraction: number) => void;
@@ -208,7 +209,7 @@ export async function runFfmpeg({
       // "Logo area is outside of the frame") still leaves a 0-byte output
       // file behind, so readFile() below would otherwise succeed with an
       // empty result and look like a completed export.
-      const exitCode = await ffmpeg.exec(args, undefined, signal ? { signal } : undefined);
+      const exitCode = await ffmpeg.exec(boundThreads(args), undefined, signal ? { signal } : undefined);
       if (exitCode !== 0) {
         throw new FfmpegRunError(`ffmpeg exited with code ${exitCode}`, recentLogs.join("\n"));
       }

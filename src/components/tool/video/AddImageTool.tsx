@@ -17,6 +17,7 @@ import {
 } from "../../../lib/ffmpeg/format";
 import { evenRound } from "../../../lib/geometry";
 import { freeOverlayExprs } from "../../../lib/ffmpeg/overlay-position";
+import { H264_ARGS, mp4AudioArgs } from "../../../lib/ffmpeg/encode-args";
 
 export default function AddImageTool() {
   const video = useVideoFile();
@@ -91,16 +92,8 @@ export default function AddImageTool() {
           "[v]",
           "-map",
           "0:a?",
-          "-c:v",
-          "libx264",
-          "-threads",
-          "1",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-c:a",
-          "copy",
+          ...H264_ARGS,
+          ...mp4AudioArgs(ext),
           outputName,
         ],
         outputName,
@@ -213,7 +206,7 @@ export default function AddImageTool() {
               !!video.metadataError
             }
             onClick={handleExport}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ImagePlus size={16} />
             {exportState.isProcessing

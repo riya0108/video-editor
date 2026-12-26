@@ -3,7 +3,7 @@ import type { TimelineModel } from "../timeline/model";
 import { evaluateTrack } from "../animation/keyframes";
 import { getProperty, isAudioPath } from "../animation/properties";
 import { activeTransitionAt, transitionsByTrack } from "../transitions/model";
-import { isClipActiveAt, resolveClipLayer, type ResolveContext, type ResolvedFrame, type ResolvedLayer } from "../composition/resolve";
+import { clipLayers, isClipActiveAt, resolveClipLayer, type ResolveContext, type ResolvedFrame, type ResolvedLayer } from "../composition/resolve";
 
 /**
  * RENDER GRAPH (RENDER_ENGINE_ARCHITECTURE.md §4).
@@ -67,14 +67,16 @@ const EPS = 1e-6;
  */
 export function crossCheckFrame(timeline: TimelineModel, frame: number, resolved: ResolvedFrame, ctx: ResolveContext): CrossCheckIssue[] {
   const issues: CrossCheckIssue[] = [];
+  // Extra layers a caption design adds (its big word, the person over it) stand for no clip of their own.
+  const layers = clipLayers(resolved);
   const trackIndex = new Map(timeline.trackIds.map((id, i) => [id, i]));
   const byTrack = timeline.transitions ? transitionsByTrack(timeline) : undefined;
 
   // Layer order: track index must never INCREASE going front-wards (lower index = nearer the viewer).
-  for (let i = 1; i < resolved.layers.length; i++) {
-    const a = trackIndex.get(resolved.layers[i - 1].trackId) ?? -1;
-    const b = trackIndex.get(resolved.layers[i].trackId) ?? -1;
-    if (b > a) issues.push({ check: "layer-order", clipId: resolved.layers[i].clipId, message: `Layer ${resolved.layers[i].clipId} (track #${b}) is painted over a layer of track #${a}, which is in front of it.` });
+  for (let i = 1; i < layers.length; i++) {
+    const a = trackIndex.get(layers[i - 1].trackId) ?? -1;
+    const b = trackIndex.get(layers[i].trackId) ?? -1;
+    if (b > a) issues.push({ check: "layer-order", clipId: layers[i].clipId, message: `Layer ${layers[i].clipId} (track #${b}) is painted over a layer of track #${a}, which is in front of it.` });
   }
 
   // Expected clips, straight from the timeline.
@@ -92,8 +94,8 @@ export function crossCheckFrame(timeline: TimelineModel, frame: number, resolved
       if (c && isClipActiveAt(c, frame)) expected.set(id, { clip: c });
     }
   }
-  const drawn = new Map(resolved.layers.map((l) => [l.clipId, l]));
-  for (const l of resolved.layers) if (!expected.has(l.clipId)) issues.push({ check: "unexpected-layer", clipId: l.clipId, message: `Clip ${l.clipId} is drawn at frame ${frame} but isn't active there.` });
+  const drawn = new Map(layers.map((l) => [l.clipId, l]));
+  for (const l of layers) if (!expected.has(l.clipId)) issues.push({ check: "unexpected-layer", clipId: l.clipId, message: `Clip ${l.clipId} is drawn at frame ${frame} but isn't active there.` });
 
   for (const [id, exp] of expected) {
     const layer = drawn.get(id);

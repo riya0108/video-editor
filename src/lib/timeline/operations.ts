@@ -315,7 +315,7 @@ export function trimClip(timeline: TimelineModel, clipId: string, edge: "start" 
   // Caption word timings are clip-relative: shift them so each word stays at the same timeline moment.
   if (content.kind === "caption" && content.words && targetStart !== clip.timelineStart) {
     const d = (targetStart - clip.timelineStart) / timeline.frameRate;
-    content = { ...content, words: content.words.filter((w) => w.end > d).map((w) => ({ ...w, start: ms(Math.max(0, w.start - d)), end: ms(w.end - d) })) };
+    content = { ...withoutEmphasis(content), words: content.words.filter((w) => w.end > d).map((w) => ({ ...w, start: ms(Math.max(0, w.start - d)), end: ms(w.end - d) })) };
   }
   let updatedClip = withTimelineStart(withContent(clip, content), targetStart);
   // Keyframes are clip-relative: shift them so each stays at the same timeline (and media) moment.
@@ -349,8 +349,8 @@ export function splitClip(timeline: TimelineModel, clipId: string, atFrame: numb
   } else if (clip.content.kind === "caption") {
     // A caption splits its WORDS at the cut (by timing when it has it), not a copy of the whole sentence on both sides.
     const parts = splitCaptionText(clip.content.text ?? "", clip.content.words, leftLengthFrames / timeline.frameRate, clip.content.durationFrames / timeline.frameRate);
-    leftContent = { ...clip.content, text: parts.left.text, durationFrames: leftLengthFrames, ...(parts.left.words ? { words: parts.left.words } : {}) };
-    rightContent = { ...clip.content, text: parts.right.text, durationFrames: clip.content.durationFrames - leftLengthFrames, ...(parts.right.words ? { words: parts.right.words } : {}) };
+    leftContent = { ...withoutEmphasis(clip.content), text: parts.left.text, durationFrames: leftLengthFrames, ...(parts.left.words ? { words: parts.left.words } : {}) };
+    rightContent = { ...withoutEmphasis(clip.content), text: parts.right.text, durationFrames: clip.content.durationFrames - leftLengthFrames, ...(parts.right.words ? { words: parts.right.words } : {}) };
   } else {
     leftContent = { ...clip.content, durationFrames: leftLengthFrames };
     rightContent = { ...clip.content, durationFrames: clip.content.durationFrames - leftLengthFrames };
@@ -1323,6 +1323,23 @@ export function updateCaptionText(timeline: TimelineModel, clipId: string, text:
   const words = retimeWords(clip.content.words, text, clip.content.durationFrames / timeline.frameRate);
   const content: AuthoredClipContent = { ...clip.content, text };
   if (words) content.words = words;
+  // A hand-picked key word stays on its word through typo fixes; once words were added or removed the index means another word.
+  if (countWords(text) !== countWords(clip.content.text ?? "")) delete content.emphasis;
+  return withPatchedClip(timeline, clipId, (c) => withContent(c, content));
+}
+
+const withoutEmphasis = ({ emphasis: _e, ...rest }: AuthoredClipContent): AuthoredClipContent => rest;
+const countWords = (s: string) => s.split(/\s+/).filter(Boolean).length;
+
+/** Picks the word a caption design singles out (index into its words); -1 = no key word, null = choose automatically. */
+export function setCaptionEmphasis(timeline: TimelineModel, clipId: string, index: number | null): TimelineModel {
+  const clip = requireCaptionClip(timeline, clipId);
+  const content: AuthoredClipContent = { ...clip.content };
+  if (index === null) delete content.emphasis;
+  else {
+    if (!Number.isInteger(index) || index < -1 || index >= countWords(content.text ?? "")) throw new TimelineEditError("out-of-range", "That word isn't in the caption.");
+    content.emphasis = index;
+  }
   return withPatchedClip(timeline, clipId, (c) => withContent(c, content));
 }
 
@@ -1354,6 +1371,8 @@ export interface CaptionTrackPatch {
   presetId?: string;
   language?: string;
   speakerColors?: Record<string, string>;
+  /** Person cutouts for designs with a layer behind the person (matte source ids). */
+  cutouts?: string[];
 }
 
 /** Restyles every caption on the track (fields not given keep their value). One undo step. */
@@ -1369,6 +1388,7 @@ export function setCaptionTrackSettings(timeline: TimelineModel, trackId: string
     ...(patch.presetId !== undefined ? { presetId: patch.presetId } : {}),
     ...(patch.language !== undefined ? { language: patch.language } : {}),
     ...(patch.speakerColors !== undefined ? { speakerColors: patch.speakerColors } : {}),
+    ...(patch.cutouts !== undefined ? { cutouts: patch.cutouts } : {}),
     style: { ...cur.style, ...patch.style },
   });
   return withPatchedTrack(timeline, trackId, (t) => withTrack(t, { caption }));

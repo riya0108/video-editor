@@ -11,8 +11,8 @@ import { deleteUploads, storageConfigured } from "./storage";
  * deleted from storage, job content older than 30 days is wiped (only feature/time/credits/cost remain), and every
  * 15 minutes each active plan's monthly credit grant is issued when due (that's how annual plans refill monthly).
  *
- * By default it runs inside the web server process, started lazily on the first cloud API request (ensureWorker);
- * CLOUD_WORKER=off leaves it to a separate process.
+ * In production it runs inside the web server process, started lazily on the first cloud API request (ensureWorker);
+ * CLOUD_WORKER=off leaves it to a separate process. Elsewhere it only runs with CLOUD_WORKER=on (config.ts, workerMode).
  */
 
 const POLL_MS = 1500;

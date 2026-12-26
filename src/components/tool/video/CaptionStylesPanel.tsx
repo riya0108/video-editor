@@ -80,7 +80,7 @@ export default function CaptionStylesPanel({
             type="button"
             disabled={!video.file || personCutout.isGenerating}
             onClick={handleGenerateCutout}
-            className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {personCutout.frames.length > 0 ? <RefreshCw size={15} /> : <Scan size={15} />}
             {personCutout.isGenerating
@@ -166,7 +166,7 @@ export default function CaptionStylesPanel({
               onClick={() => captions.updateStyle(POSITION_PRESETS[p])}
               className={`rounded px-3 py-1 text-caption font-medium capitalize transition-colors ${
                 isAtPositionPreset(style.x, style.y, p)
-                  ? "bg-primary-500 text-white"
+                  ? "bg-primary-600 text-white"
                   : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
               }`}
             >
@@ -301,7 +301,7 @@ export default function CaptionStylesPanel({
                   onClick={() => captions.updateStyle({ shape: s })}
                   className={`rounded px-2.5 py-1 text-caption font-medium capitalize transition-colors ${
                     style.shape === s
-                      ? "bg-primary-500 text-white"
+                      ? "bg-primary-600 text-white"
                       : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                   }`}
                 >

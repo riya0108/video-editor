@@ -15,6 +15,9 @@ export const VIDEO_RECORDER_MIME_CANDIDATES = [
   "video/mp4",
 ];
 
+/** For a camera: MP4 where the browser can write it, since it opens everywhere. Not for screens: a shared window can change size mid-recording, which H.264 in MP4 can't follow. */
+export const CAMERA_RECORDER_MIME_CANDIDATES = ["video/mp4;codecs=avc1.640028,mp4a.40.2", ...VIDEO_RECORDER_MIME_CANDIDATES];
+
 export const AUDIO_RECORDER_MIME_CANDIDATES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 
 export function extensionForMimeType(mimeType: string): string {

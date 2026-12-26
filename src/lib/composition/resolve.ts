@@ -5,7 +5,8 @@ import { applyAnimation } from "../animation/properties";
 import type { EvaluatedEffect } from "../effects/process";
 import { activeTransitionAt, transitionSeed, transitionsByTrack } from "../transitions/model";
 import type { TransitionDirection, TransitionParams } from "../transitions/registry";
-import { clipBaseVisual, captionSettingsOf, withConcreteVisual } from "../captions/timeline-bridge";
+import { getCaptionDesign, layoutCaptionDesign, type CaptionDesignFrame, type RunBlock, type TextRun } from "../captions/caption-designs";
+import { captionPlace, clipBaseVisual, captionSettingsOf, cutoutFor, withConcreteVisual } from "../captions/timeline-bridge";
 import { captionDisplayText, captionTextStyle, type CaptionTrackSettings } from "../captions/caption-model";
 import { captionMotionAt } from "../captions/caption-animation";
 import { normalizeTextStyle, type BlendMode, type ClipVisual, type FitMode, type ShapeSpec, type TextStyle } from "../timeline/visual";
@@ -43,7 +44,8 @@ export interface ResolveContext {
 
 export type LayerContent =
   | { type: "media"; sourceId: string; sourceFrame: number; still: boolean }
-  | { type: "text"; layout: TextLayout; style: TextStyle }
+  /** `runs` (caption designs): individually placed words, drawn instead of `layout`'s lines. */
+  | { type: "text"; layout: TextLayout; style: TextStyle; runs?: TextRun[] }
   | { type: "shape"; shape: ShapeSpec }
   /** Embedded SVG: rasterized by the renderer at the exact pixel size it's drawn at (lib/composition/svg-raster.ts). */
   | { type: "svg"; svg: SvgSpec };
@@ -90,6 +92,16 @@ export interface ResolvedLayer {
   visual: ClipVisual;
   /** Present while the layer is part of an active transition. */
   transition?: ResolvedTransition;
+  /**
+   * Set on the extra layers a caption design adds (its big word, and the person drawn again over it): the clip they
+   * belong to. They're only painted — never selected, snapped to or hit.
+   */
+  derivedFrom?: string;
+}
+
+/** The layers that stand for clips — what the editor selects, snaps to and outlines. */
+export function clipLayers(frame: ResolvedFrame): ResolvedLayer[] {
+  return frame.layers.filter((l) => !l.derivedFrom);
 }
 
 export interface ResolvedFrame {
@@ -175,6 +187,7 @@ export function resolveFrame(timeline: TimelineModel, frame: number, ctx: Resolv
   const compRect: Rect = { x: 0, y: 0, width: compW, height: compH };
   const layers: ResolvedLayer[] = [];
   const missing = new Set<string>();
+  const backdrops: { caption: ResolvedLayer; layer: ResolvedLayer }[] = [];
 
   // trackIds[0] is frontmost (model.ts) -> paint back-to-front by walking the list in reverse.
   const tracks = allTracks(timeline).reverse();
@@ -218,9 +231,13 @@ export function resolveFrame(timeline: TimelineModel, frame: number, ctx: Resolv
     const layer = resolveClip(timeline, clip, frame, ctx, missing);
     if (!layer) continue;
     // Culling: invisible or fully off-canvas layers cost nothing downstream.
-    if (layer.opacity <= 0 || !rectsIntersect(layer.bounds, compRect)) continue;
+    if (layer.opacity <= 0) continue;
+    const big = clip.content.kind === "caption" ? captionBackdrop(timeline, clip, layer, frame, ctx) : null;
+    if (big) backdrops.push({ caption: layer, layer: big });
+    if (!big && !rectsIntersect(layer.bounds, compRect)) continue;
     layers.push(layer);
   }
+  for (const b of backdrops) placeBackdrop(timeline, layers, b.caption, b.layer, ctx, missing);
 
   return { frame, width: compW, height: compH, background, layers, missingSources: [...missing] };
 }
@@ -270,6 +287,103 @@ function captionTextContent(c: { text?: string; speaker?: string }, settings: Ca
   return value;
 }
 
+/** This frame of a caption drawn with a word-by-word design, or null when the track uses a plain style. */
+function captionDesignFrame(timeline: TimelineModel, clip: Clip, visual: ClipVisual, frame: number, ctx: ResolveContext): CaptionDesignFrame | null {
+  const c = clip.content;
+  if (c.kind !== "caption") return null;
+  const settings = captionSettingsOf(timeline, clip.trackId);
+  const design = getCaptionDesign(settings.style.design);
+  if (!design) return null;
+  const speakerColor = c.speaker ? settings.speakerColors?.[c.speaker] : undefined;
+  const { index, list } = captionPlace(timeline, clip);
+  const ax = visual.transform.anchorX;
+  return layoutCaptionDesign({
+    design,
+    style: speakerColor ? { ...settings.style, color: speakerColor } : settings.style,
+    text: c.text ?? "",
+    words: c.words,
+    emphasis: c.emphasis,
+    localSec: (frame - clip.timelineStart) / timeline.frameRate,
+    durationSec: (clipTimelineEnd(clip) - clip.timelineStart) / timeline.frameRate,
+    comp: timeline.composition,
+    measurer: ctx.measurer,
+    index,
+    list,
+    align: ax < 0.25 ? "left" : ax > 0.75 ? "right" : "center",
+  });
+}
+
+/** "Headline" captions swap sides every other caption, until a caption is placed by hand. */
+function designVisual(timeline: TimelineModel, clip: Clip, visual: ClipVisual, placed: boolean): ClipVisual {
+  const s = captionSettingsOf(timeline, clip.trackId).style;
+  if (placed || s.design !== "headline" || s.textAlign !== "left" || captionPlace(timeline, clip).index % 2 === 0) return visual;
+  return { ...visual, transform: { ...visual.transform, x: timeline.composition.width - visual.transform.x, anchorX: 1 } };
+}
+
+function blockLayout(b: RunBlock, style: TextStyle): TextLayout {
+  const text = b.runs.map((r) => r.text).join(" ");
+  return { lines: [{ text, width: b.width, paragraphEnd: true }], width: b.width, height: b.height, contentWidth: b.width, contentTop: 0, lineHeightPx: b.height, ascent: style.fontSize * 0.8, descent: style.fontSize * 0.2, overflowed: false };
+}
+
+/** The big word / number of a caption design as its own layer. It follows the caption when that is moved, scaled or faded. */
+function captionBackdrop(timeline: TimelineModel, clip: Clip, caption: ResolvedLayer, frame: number, ctx: ResolveContext): ResolvedLayer | null {
+  if (caption.content.type !== "text" || !caption.content.runs) return null;
+  const b = captionDesignFrame(timeline, clip, caption.visual, frame, ctx)?.backdrop;
+  if (!b || b.runs.every((r) => r.opacity <= 0)) return null;
+  const { width: compW, height: compH } = timeline.composition;
+  const s = captionSettingsOf(timeline, clip.trackId).style;
+  const t = caption.visual.transform;
+  const home = clip.visual || ctx.visualOverrides?.[clip.id] ? { dx: t.x - s.x * compW, dy: t.y - s.y * compH } : { dx: 0, dy: 0 };
+  const visual: ClipVisual = { ...caption.visual, matte: undefined, transform: { ...t, x: b.cx + home.dx, y: b.cy + home.dy, anchorX: 0.5, anchorY: 0.5 } };
+  const matrix = layerMatrix(b.width, b.height, b.width, b.height, visual);
+  const crop: Rect = { x: -b.bleed, y: -b.bleed, width: b.width + b.bleed * 2, height: b.height + b.bleed * 2 };
+  return {
+    ...caption,
+    clipId: `${clip.id}~backdrop`,
+    derivedFrom: clip.id,
+    content: { type: "text", layout: blockLayout(b, caption.content.style), style: caption.content.style, runs: b.runs },
+    width: b.width,
+    height: b.height,
+    box: { width: b.width, height: b.height },
+    matrix,
+    crop,
+    blendMode: b.blendMode,
+    matte: undefined,
+    masks: [],
+    effects: [],
+    bounds: transformedBounds(matrix, crop),
+    visual,
+  };
+}
+
+/**
+ * Slots a design's big layer into the paint order: right above the picture it belongs to, with the person painted once
+ * more on top when there's a cutout of them — or straight below a clip whose background is already removed. Without
+ * either it goes just under its own caption, in front of the picture.
+ */
+function placeBackdrop(timeline: TimelineModel, layers: ResolvedLayer[], caption: ResolvedLayer, big: ResolvedLayer, ctx: ResolveContext, missing: Set<string>) {
+  const at = layers.indexOf(caption);
+  const cutouts = captionSettingsOf(timeline, caption.trackId).cutouts;
+  const area = timeline.composition.width * timeline.composition.height;
+  for (let i = at - 1; i >= 0; i--) {
+    const l = layers[i];
+    if (l.content.type !== "media" || l.derivedFrom || l.transition) continue;
+    if (l.matte && !l.matte.invert) return void layers.splice(i, 0, big);
+    const id = l.matte ? undefined : cutoutFor(cutouts, l.content.sourceId, l.content.sourceFrame);
+    if (id) {
+      if (!ctx.getSourceInfo(id)) {
+        missing.add(id);
+        break;
+      }
+      layers.splice(i + 1, 0, big, { ...l, clipId: `${l.clipId}~person`, derivedFrom: l.clipId, matte: { sourceId: id, sourceFrame: l.content.sourceFrame, invert: false, channel: "alpha", decontaminate: true } });
+      return;
+    }
+    // Anything that fills most of the frame would hide a word placed under it.
+    if (l.bounds.width * l.bounds.height > area * 0.5) break;
+  }
+  layers.splice(at, 0, big);
+}
+
 const layoutCache = new WeakMap<object, { measurer: TextMeasurer; generation: number; result: { layout: TextLayout; style: TextStyle } }>();
 
 export function cachedTextLayout(content: { text?: string; textStyle?: unknown }, measurer: TextMeasurer): { layout: TextLayout; style: TextStyle } {
@@ -298,6 +412,7 @@ function resolveClip(timeline: TimelineModel, rawClip: Clip, frame: number, ctx:
   let height: number;
   let fit: FitMode = visual.fit;
   let sourceFrame = 0;
+  let bleed = 0;
 
   if (isTrimmableContent(c)) {
     const info = ctx.getSourceInfo(c.source.sourceId);
@@ -316,15 +431,23 @@ function resolveClip(timeline: TimelineModel, rawClip: Clip, frame: number, ctx:
     // CAPTION ANIMATION (caption-animation.ts): the track style's entrance / word-by-word motion, evaluated here so
     // preview and export animate identically.
     const fps = timeline.frameRate;
-    const motion = captionMotionAt(settings.style.animation, c.text, c.words, (frame - clip.timelineStart) / fps, (clipTimelineEnd(clip) - clip.timelineStart) / fps, settings.style.fontSize);
+    visual = designVisual(timeline, clip, visual, !!clip.visual || !!ctx.visualOverrides?.[clip.id]);
+    const design = captionDesignFrame(timeline, clip, visual, frame, ctx);
+    const motion = design ? null : captionMotionAt(settings.style.animation, c.text, c.words, (frame - clip.timelineStart) / fps, (clipTimelineEnd(clip) - clip.timelineStart) / fps, settings.style.fontSize);
     if (motion) {
       if (motion.opacity <= 0) return null;
       const t = visual.transform;
       visual = { ...visual, opacity: visual.opacity * motion.opacity, transform: { ...t, scaleX: t.scaleX * motion.scale, scaleY: t.scaleY * motion.scale, y: t.y + motion.dy } };
     }
-    const { layout, style } = cachedTextLayout(captionTextContent(c, settings, timeline.composition, motion?.text), ctx.measurer);
-    content = { type: "text", layout, style };
-    ({ width, height } = layout);
+    if (design) {
+      const style = captionTextStyle(settings.style, timeline.composition);
+      content = { type: "text", layout: blockLayout(design, style), style, runs: design.runs };
+      ({ width, height, bleed } = design);
+    } else {
+      const { layout, style } = cachedTextLayout(captionTextContent(c, settings, timeline.composition, motion?.text), ctx.measurer);
+      content = { type: "text", layout, style };
+      ({ width, height } = layout);
+    }
     fit = "none";
   } else if (c.kind === "text") {
     if (!c.text) return null;
@@ -371,7 +494,9 @@ function resolveClip(timeline: TimelineModel, rawClip: Clip, frame: number, ctx:
 
   const box = fitBox(width, height, compW, compH, fit);
   const matrix = layerMatrix(width, height, box.width, box.height, visual);
-  const crop = cropRect(width, height, visual);
+  let crop = cropRect(width, height, visual);
+  // Designs paint shadows, tags and blur past their text box.
+  if (bleed > 0 && crop.width === width && crop.height === height) crop = { x: -bleed, y: -bleed, width: width + bleed * 2, height: height + bleed * 2 };
   return {
     clipId: clip.id,
     trackId: clip.trackId,

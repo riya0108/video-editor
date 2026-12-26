@@ -187,7 +187,7 @@ export default function CaptionsEditor({
               aria-pressed={tab === t.id}
               className={`flex-1 rounded-md px-3 py-1.5 text-body-sm font-semibold transition-colors ${
                 tab === t.id
-                  ? "bg-primary-500 text-white shadow-sm"
+                  ? "bg-primary-600 text-white shadow-sm"
                   : "text-(--color-text-muted) hover:bg-(--color-surface) hover:text-(--color-text)"
               }`}
             >
@@ -209,7 +209,7 @@ export default function CaptionsEditor({
                   onClick={() => captions.setSourceMode(sourceTab.id)}
                   className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded px-3 py-1.5 text-caption font-medium transition-colors ${
                     captions.sourceMode === sourceTab.id
-                      ? "bg-primary-500 text-white"
+                      ? "bg-primary-600 text-white"
                       : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                   }`}
                 >
@@ -262,7 +262,7 @@ export default function CaptionsEditor({
                     type="button"
                     disabled={!video.file || captions.isGenerating}
                     onClick={() => video.file && captions.autoGenerate(video.file, modelTier, language)}
-                    className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Sparkles size={15} />
                     {captions.isGenerating ? "Generating…" : "Generate captions"}
@@ -331,7 +331,7 @@ export default function CaptionsEditor({
                     title="Edit each caption individually"
                     className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-caption font-medium transition-colors ${
                       cueViewMode === "list"
-                        ? "bg-primary-500 text-white"
+                        ? "bg-primary-600 text-white"
                         : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                     }`}
                   >
@@ -345,7 +345,7 @@ export default function CaptionsEditor({
                     title="Edit every caption's wording in one text box"
                     className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-caption font-medium transition-colors ${
                       cueViewMode === "transcript"
-                        ? "bg-primary-500 text-white"
+                        ? "bg-primary-600 text-white"
                         : "text-(--color-text-muted) hover:bg-(--color-bg-subtle)"
                     }`}
                   >
@@ -473,7 +473,7 @@ export default function CaptionsEditor({
                   type="button"
                   disabled={captions.isTranslating}
                   onClick={() => captions.translate(translateTarget, translateSource)}
-                  className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-body-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Languages size={15} />
                   {captions.isTranslating ? "Translating…" : "Translate captions"}

@@ -251,7 +251,7 @@ export default function EditorTimeline({
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? "Pause" : "Play"}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary-500 text-white transition-colors hover:bg-primary-600"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary-600 text-white transition-colors hover:bg-primary-700"
           >
             {isPlaying ? <Pause size={14} /> : <Play size={14} className="ml-0.5" />}
           </button>

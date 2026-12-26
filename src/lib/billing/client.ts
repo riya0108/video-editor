@@ -1,5 +1,6 @@
 import { apiFetch } from "../cloud/client";
 import type { CloudMe } from "../cloud/client";
+import type { BillingView } from "./catalog";
 
 /**
  * BILLING — BROWSER SIDE (the /pricing and /account pages). Checkout runs in Razorpay's own window; when it reports
@@ -10,7 +11,7 @@ import type { CloudMe } from "../cloud/client";
 export interface AccountInfo {
   signedIn: boolean;
   email?: string | null;
-  account?: NonNullable<CloudMe["credits"]> & { payments: { item: string; kind: "subscription" | "pack"; amountMinor: number; currency: string; at: string }[] };
+  account?: NonNullable<CloudMe["credits"]> & { payments: { item: string; kind: "subscription" | "pack"; amountMinor: number; currency: string; at: string }[] } & Pick<BillingView, "next" | "firstOffer" | "upgradeOffer">;
   billing: { configured: boolean; testMode: boolean };
 }
 
@@ -48,10 +49,10 @@ interface CheckoutStart {
 
 /**
  * Buys a plan ("creator:month", "pro:year"...) or a pack ("pack100"). Resolves "paid" once Razorpay reports success,
- * "dismissed" if the window was closed; `replace` confirms an upgrade from the current plan; throws a message for the user on errors.
+ * "dismissed" if the window was closed; for a plan, `payNow` is the amount shown to the customer, which the server checks; throws a message for the user on errors.
  */
-export async function checkout(item: string, replace = false): Promise<"paid" | "dismissed"> {
-  const start = await apiFetch<CheckoutStart>("/api/billing/checkout", { method: "POST", body: JSON.stringify({ item, ...(replace ? { replace } : {}) }) });
+export async function checkout(item: string, payNow?: number): Promise<"paid" | "dismissed"> {
+  const start = await apiFetch<CheckoutStart>("/api/billing/checkout", { method: "POST", body: JSON.stringify({ item, payNow }) });
   const Razorpay = await loadRazorpay();
   return new Promise((resolve, reject) => {
     const rz = new Razorpay({

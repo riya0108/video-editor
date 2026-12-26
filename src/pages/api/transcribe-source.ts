@@ -10,13 +10,17 @@ import type { APIRoute } from "astro";
 import { execFile } from "node:child_process";
 import { resolvePublicHttpUrl } from "../../lib/net/public-url";
 import { clientKey, LIMITS, rateLimit, tooManyRequests } from "../../lib/net/rate-limit";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, open, readdir, rm } from "node:fs/promises";
+import { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const YTDLP_TIMEOUT_MS = 120_000;
 const MAX_SOURCE_DURATION_S = 60 * 60; // 1 hour — keeps extraction + client-side transcription time reasonable
 const MAX_FILESIZE = "300M";
+/** Downloads running at once, whoever asks: the server is small, and many visitors together could exhaust it. */
+const MAX_RUNNING = 2;
+let running = 0;
 
 const AUDIO_MIME_BY_EXT: Record<string, string> = {
   m4a: "audio/mp4",
@@ -57,6 +61,8 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     return jsonResponse({ error: "Enter a valid http(s) link." }, 400);
   }
 
+  if (running >= MAX_RUNNING) return jsonResponse({ error: "Lots of links are being fetched right now. Try again in a minute." }, 503);
+  running++;
   let dir: string | null = null;
   try {
     dir = await mkdtemp(join(tmpdir(), "clipbench-transcript-"));
@@ -96,12 +102,15 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     }
 
     const ext = audioFile.split(".").pop()?.toLowerCase() ?? "";
-    const data = await readFile(join(dir, audioFile));
+    // Streamed from disk, not held in memory. The open file stays readable after its folder is deleted below.
+    const file = await open(join(dir, audioFile));
+    const { size } = await file.stat();
 
-    return new Response(new Uint8Array(data), {
+    return new Response(Readable.toWeb(file.createReadStream()) as ReadableStream, {
       status: 200,
       headers: {
         "Content-Type": AUDIO_MIME_BY_EXT[ext] ?? "application/octet-stream",
+        "Content-Length": String(size),
         "X-Source-Extension": ext,
         "Cache-Control": "no-store",
       },
@@ -112,7 +121,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
 
     if (/ENOENT/.test(message)) {
       return jsonResponse(
-        { error: "yt-dlp isn't installed on the server. Install it (e.g. `brew install yt-dlp`) and restart the server." },
+        { error: "Fetching links isn't available on this server." },
         500,
       );
     }
@@ -124,6 +133,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     }
     return jsonResponse({ error: "Couldn't download that link. Double-check the URL and try again." }, 502);
   } finally {
+    running--;
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 };
