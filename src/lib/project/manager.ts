@@ -38,6 +38,7 @@ export interface EditorState {
   ui: { frame: number };
   /** Source transcripts (optional — editors without transcript editing leave it out). */
   transcripts?: Record<string, { text: string; start: number; end: number }[]>;
+  script?: string;
 }
 
 export interface ProjectHost {
@@ -174,6 +175,7 @@ export class ProjectManager {
         const kept = Object.fromEntries(Object.entries(st.transcripts).filter(([id]) => ids.has(id)));
         return Object.keys(kept).length ? { transcripts: kept } : {};
       })() : {}),
+      ...(st.script ? { script: st.script } : {}),
     };
   }
 

@@ -111,7 +111,7 @@ import { buildMenus, CANVAS_MENU, CLIP_MENU, DEFAULT_LAYOUT, nearestCut, pickCom
 import { ASPECTS, AspectGlyph, CanvasSettings, ElementsDrawer, MediaDrawer, TextDrawer, type TextPreset } from "./LibraryDrawers";
 import StartScreen from "./StartScreen";
 import { CloudAccountButton, CloudPanel, CloudProvider } from "./CloudAccount";
-import { ScriptWriterBox, TranslateCaptionsBox } from "./CloudTextTools";
+import { ScriptEditor, ScriptWriterBox, TranslateCaptionsBox } from "./CloudTextTools";
 import { BrandDrawer, StockDrawer } from "./AssetDrawers";
 import { CaptionTemplates, MotionPresetPicker } from "./TemplateGalleries";
 import { AudioToolsSection, BackgroundSwapSection, ClipsPanel, GifExportBox, TranscriptPanel, type Busy } from "./AiToolsPanels";
@@ -141,7 +141,7 @@ const RAIL: { id: RailId; label: string; icon: typeof ImagePlus; title: string; 
   { id: "text", label: "Text", icon: Type, title: "Text", subtitle: "Click a style to add it at the playhead" },
   { id: "elements", label: "Elements", icon: Shapes, title: "Elements", subtitle: "Stickers, emoji, shapes and graphics" },
   { id: "captions", label: "Captions", icon: Captions, title: "Captions", subtitle: "Pick a template, then generate or import" },
-  { id: "transcript", label: "Transcript", icon: ScrollText, title: "Transcript & clips", subtitle: "Edit by deleting words · turn long videos into shorts" },
+  { id: "transcript", label: "Transcript", icon: ScrollText, title: "Transcript & clips", subtitle: "Edit by deleting words · make shorts · keep your script" },
   { id: "audio", label: "Audio", icon: Music, title: "Audio", subtitle: "Clean voice, separate stems, duck music, sync to the beat" },
   { id: "transitions", label: "Transitions", icon: ArrowLeftRight, title: "Transitions", subtitle: "Between clips, or in and out of one" },
   { id: "ai", label: "AI tools", icon: Sparkles, title: "AI tools", subtitle: "Detect, cut and reframe automatically" },
@@ -316,7 +316,10 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   const transcriptsRef = useRef<Record<string, SourceWord[]>>({});
   transcriptsRef.current = Object.fromEntries(transcripts);
   const [transcriptBusy, setTranscriptBusy] = useState<Busy | null>(null);
-  const [transcriptTab, setTranscriptTab] = useState<"words" | "clips">("words");
+  const [transcriptTab, setTranscriptTab] = useState<"words" | "clips" | "script">("words");
+  /** The project's script. A ref, so typing doesn't redraw the editor; the key remounts its text box when it changes from outside. */
+  const scriptRef = useRef("");
+  const [scriptKey, setScriptKey] = useState(0);
   const [clipCandidates, setClipCandidates] = useState<ClipCandidate[] | null>(null);
   const [clipExport, setClipExport] = useState<{ cand: ClipCandidate; timeline: TimelineModel } | null>(null);
   const [audioBusy, setAudioBusy] = useState<Busy | null>(null);
@@ -478,8 +481,11 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
             getFrame: () => frameRef.current,
             exportSettings: exportSettingsRef,
             transcripts: transcriptsRef,
+            script: scriptRef,
             onLoaded: (doc: ProjectDocument) => {
               setTranscripts(new Map(Object.entries(doc.transcripts ?? {})));
+              scriptRef.current = doc.script ?? "";
+              setScriptKey((k) => k + 1);
               setClipCandidates(null);
               setPlaying(false);
               setSelectedTransitionId(null);
@@ -981,6 +987,22 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   const addScriptText = (text: string, label: string) => {
     const { width, height } = engine.timeline.composition;
     apply(engine.addTextLayer({ text, atFrame: frame, durationFrames: 4 * FPS, name: label, style: { fontSize: Math.round(Math.min(width, height) * 0.06), maxWidth: Math.round(width * 0.8) } }));
+  };
+  const setScript = (text: string) => {
+    scriptRef.current = text;
+    persistence?.manager.markEdited();
+  };
+  /** Script writer → Transcript › Script. What's already there stays: the new text goes below it. */
+  const scriptToTranscript = (text: string) => {
+    const had = scriptRef.current.trim();
+    const already = had.includes(text.trim());
+    if (!already) {
+      setScript(had ? `${had}\n\n${text}` : text);
+      setScriptKey((k) => k + 1);
+    }
+    setTranscriptTab("script");
+    setPanel("transcript");
+    if (had && !already) setNotice("Added below the script you already had.");
   };
   /** A freshly created caption track takes the template picked earlier. */
   const applyPendingCaptionPreset = (trackId: string) => {
@@ -1683,12 +1705,15 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
                 tabs={[
                   { id: "words", label: "Edit by text" },
                   { id: "clips", label: "Make clips" },
+                  { id: "script", label: "Script" },
                 ]}
                 active={transcriptTab}
-                onChange={(id) => setTranscriptTab(id as "words" | "clips")}
+                onChange={(id) => setTranscriptTab(id as "words" | "clips" | "script")}
               />
             </div>
-            {transcriptTab === "words" ? (
+            {transcriptTab === "script" ? (
+              <ScriptEditor key={scriptKey} initial={scriptRef.current} onChange={setScript} onWriteWithAi={() => setPanel("ai")} />
+            ) : transcriptTab === "words" ? (
               <TranscriptPanel
                 words={words}
                 hasSpeechClips={sources.length > 0}
@@ -1904,7 +1929,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
         body = (
           <>
             {body}
-            <ScriptWriterBox transcript={captionTexts(captionTargetTrack()).map((c) => c.text.trim()).filter(Boolean).join(" ")} onAddText={addScriptText} />
+            <ScriptWriterBox transcript={captionTexts(captionTargetTrack()).map((c) => c.text.trim()).filter(Boolean).join(" ")} onAddText={addScriptText} onToTranscript={scriptToTranscript} />
             <CloudPanel />
           </>
         );

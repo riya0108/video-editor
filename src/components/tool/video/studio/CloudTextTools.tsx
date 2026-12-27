@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Languages, Loader2, PenLine, Plus, Sparkles } from "lucide-react";
-import type { CloudJob } from "../../../../lib/cloud/client";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Check, Copy, FileText, Languages, Loader2, PenLine, Plus, Sparkles } from "lucide-react";
+import { listCloudJobs, type CloudJob } from "../../../../lib/cloud/client";
+import { recentScripts, scriptText, scriptWriterStore, setAccount, speakingTime, translateStore, type SavedScript, type Store } from "../../../../lib/cloud/text-tools-state";
 import {
   CLOUD_LANGUAGES,
   SCRIPT_KINDS,
@@ -31,6 +32,40 @@ function useFeature(id: string) {
   const cloud = useCloud();
   const f = cloud?.me?.features?.find((x) => x.id === id);
   return { cloud, feature: f, shown: !!cloud?.me?.configured && !!f };
+}
+
+const useStore = <T,>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get, store.get);
+
+/** The running job of each tool. Not tied to its panel: switching panels must not drop work that's being paid for. */
+let translateAbort: AbortController | null = null;
+
+/** Copies text and shows a tick for a moment. */
+function CopyButton({ text, label, className, children }: { text: string; label?: string; className: string; children?: React.ReactNode }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const t = setTimeout(() => setState("idle"), 1800);
+    return () => clearTimeout(t);
+  }, [state]);
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-label={label}
+      disabled={!text.trim()}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setState("copied");
+        } catch {
+          setState("failed");
+        }
+      }}
+    >
+      {state === "copied" ? <Check className="h-3.5 w-3.5 text-success-500" /> : <Copy className="h-3.5 w-3.5" />}
+      {children && (state === "copied" ? "Copied" : state === "failed" ? "Couldn't copy" : children)}
+    </button>
+  );
 }
 
 /** Runs one job and returns its result, or throws a message for the user. */
@@ -66,10 +101,7 @@ const statusText = (j: CloudJob | null) => (!j ? "Starting…" : j.status === "q
 export function TranslateCaptionsBox({ cues, trackName, onApply }: { cues: CueText[]; trackName: string | null; onApply: (translated: CueText[], target: CloudLanguage) => string | null }) {
   const { cloud, feature, shown } = useFeature(TRANSLATE.id);
   const [target, setTarget] = useState<CloudLanguage>("Hindi");
-  const [job, setJob] = useState<CloudJob | null | undefined>(undefined);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
+  const { job, message } = useStore(translateStore);
   if (!shown || !cloud || !feature) return null;
 
   const filled = cues.filter((c) => c.text.trim()).length;
@@ -104,17 +136,16 @@ export function TranslateCaptionsBox({ cues, trackName, onApply }: { cues: CueTe
             disabled={busy}
             data-testid="cloud-translate-run"
             onClick={async () => {
-              setMessage(null);
-              setJob(null);
-              abort.current = new AbortController();
+              translateStore.set({ message: null, job: null });
+              translateAbort = new AbortController();
               try {
-                const r = await run<{ cues: CueText[] }>(cloud, TRANSLATE, { target, cues }, setJob, abort.current.signal);
+                const r = await run<{ cues: CueText[] }>(cloud, TRANSLATE, { target, cues }, (j) => translateStore.set({ job: j }), translateAbort.signal);
                 const err = onApply(r.cues, target);
-                setMessage(err ? { ok: false, text: err } : { ok: true, text: `Translated into ${target}.` });
+                translateStore.set({ message: err ? { ok: false, text: err } : { ok: true, text: `Translated into ${target}.` } });
               } catch (e) {
-                if ((e as { name?: string }).name !== "AbortError") setMessage({ ok: false, text: (e as Error).message });
+                if ((e as { name?: string }).name !== "AbortError") translateStore.set({ message: { ok: false, text: (e as Error).message } });
               } finally {
-                setJob(undefined);
+                translateStore.set({ job: undefined });
               }
             }}
           >
@@ -122,7 +153,7 @@ export function TranslateCaptionsBox({ cues, trackName, onApply }: { cues: CueTe
             {busy ? statusText(job ?? null) : `Translate · ${credits} credit${credits === 1 ? "" : "s"}`}
           </button>
           {busy && (
-            <button type="button" className="text-caption text-(--color-text-muted) underline" onClick={() => abort.current?.abort()}>
+            <button type="button" className="text-caption text-(--color-text-muted) underline" onClick={() => translateAbort?.abort()}>
               Stop waiting
             </button>
           )}
@@ -143,22 +174,30 @@ export function TranslateCaptionsBox({ cues, trackName, onApply }: { cues: CueTe
 
 const KIND_LABEL: Record<ScriptKind, string> = { script: "Full script", hooks: "Hooks", titles: "Titles", description: "Description", hashtags: "Hashtags" };
 
-export function ScriptWriterBox({ transcript, onAddText }: { transcript: string; onAddText: (text: string, label: string) => void }) {
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const smallBtn = "flex items-center justify-center gap-1.5 rounded-lg border border-(--color-border) px-2.5 py-1.5 font-medium hover:border-primary-400 hover:bg-(--color-bg-subtle) disabled:opacity-45";
+
+export function ScriptWriterBox({ transcript, onAddText, onToTranscript }: { transcript: string; onAddText: (text: string, label: string) => void; onToTranscript: (text: string) => void }) {
   const { cloud, feature, shown } = useFeature(SCRIPT.id);
-  const [p, setP] = useState<Omit<ScriptParams, "transcript">>({ kind: "script", brief: "", platform: "YouTube", tone: "Casual", durationSec: 60, language: "auto" });
-  const [useTranscript, setUseTranscript] = useState(true);
-  const [job, setJob] = useState<CloudJob | null | undefined>(undefined);
-  const [items, setItems] = useState<{ label: string; text: string }[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState<number | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
+  const { form: p, useTranscript, job, result, error, recent } = useStore(scriptWriterStore);
+  const [showAll, setShowAll] = useState(false);
+  const account = cloud?.me ? (cloud.me.email ?? null) : undefined;
+  const available = !!feature?.available;
+  const loadRecent = () =>
+    listCloudJobs()
+      .then((r) => scriptWriterStore.set({ recent: recentScripts(r.jobs) }))
+      .catch(() => {}); // the list is a convenience; the writer works without it
+  useEffect(() => {
+    if (account === undefined) return;
+    setAccount(scriptWriterStore, account);
+    if (account && available) void loadRecent();
+  }, [account, available]);
   if (!shown || !cloud || !feature) return null;
 
   const busy = job !== undefined;
   const hasTranscript = transcript.trim().length > 0;
   const sendTranscript = useTranscript && hasTranscript;
-  const set = <K extends keyof typeof p>(k: K, v: (typeof p)[K]) => setP((x) => ({ ...x, [k]: v }));
+  const set = <K extends keyof typeof p>(k: K, v: (typeof p)[K]) => scriptWriterStore.set({ form: { ...scriptWriterStore.get().form, [k]: v } });
 
   return (
     <section className="mx-2 mt-4 flex flex-col gap-2 rounded-xl border border-(--color-border) p-3 text-caption" data-testid="cloud-script">
@@ -188,7 +227,7 @@ export function ScriptWriterBox({ transcript, onAddText }: { transcript: string;
           />
           {hasTranscript && (
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={useTranscript} onChange={(e) => setUseTranscript(e.target.checked)} />
+              <input type="checkbox" checked={useTranscript} onChange={(e) => scriptWriterStore.set({ useTranscript: e.target.checked })} />
               Use this project's captions as the transcript{transcript.length > SCRIPT_MAX_TRANSCRIPT ? " (first part only)" : ""}
             </label>
           )}
@@ -225,16 +264,18 @@ export function ScriptWriterBox({ transcript, onAddText }: { transcript: string;
             disabled={busy || (!p.brief.trim() && !sendTranscript)}
             data-testid="cloud-script-run"
             onClick={async () => {
-              setError(null);
-              setJob(null);
-              abort.current = new AbortController();
+              scriptWriterStore.set({ error: null, job: null });
+              const by = scriptWriterStore.get().account;
+              const mine = () => scriptWriterStore.get().account === by;
               try {
-                const r = await run<{ items: { label: string; text: string }[] }>(cloud, SCRIPT, { ...p, transcript: sendTranscript ? transcript.slice(0, SCRIPT_MAX_TRANSCRIPT) : "" }, setJob, abort.current.signal);
-                setItems(r.items);
+                const items = (await run<{ items: { label: string; text: string }[] }>(cloud, SCRIPT, { ...p, transcript: sendTranscript ? transcript.slice(0, SCRIPT_MAX_TRANSCRIPT) : "" }, (j) => mine() && scriptWriterStore.set({ job: j }), new AbortController().signal)).items;
+                if (!mine()) return;
+                scriptWriterStore.set({ result: { kind: p.kind, items } });
+                void loadRecent();
               } catch (e) {
-                if ((e as { name?: string }).name !== "AbortError") setError((e as Error).message);
+                if (mine() && (e as { name?: string }).name !== "AbortError") scriptWriterStore.set({ error: (e as Error).message });
               } finally {
-                setJob(undefined);
+                if (mine()) scriptWriterStore.set({ job: undefined });
               }
             }}
           >
@@ -246,25 +287,24 @@ export function ScriptWriterBox({ transcript, onAddText }: { transcript: string;
               {error}
             </p>
           )}
-          {items.length > 0 && (
+          {busy && <p className="text-(--color-text-muted)">You can use other panels meanwhile. The script will be here when you come back.</p>}
+          {result && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <CopyButton text={scriptText(result)} className={smallBtn}>
+                Copy all
+              </CopyButton>
+              <button type="button" className={smallBtn} onClick={() => onToTranscript(scriptText(result))} title="Put it in Transcript › Script, where you can edit it" data-testid="script-to-transcript">
+                <FileText className="h-3.5 w-3.5" /> Edit in Transcript
+              </button>
+            </div>
+          )}
+          {result && (
             <ol className="flex flex-col gap-1.5" data-testid="cloud-script-result">
-              {items.map((it, i) => (
+              {result.items.map((it, i) => (
                 <li key={i} className="rounded-lg bg-(--color-bg-subtle) p-2.5">
                   <div className="mb-1 flex items-center gap-1">
                     <span className="font-semibold">{it.label}</span>
-                    <button
-                      type="button"
-                      className="ml-auto rounded p-1 text-(--color-text-muted) hover:text-(--color-text)"
-                      aria-label={`Copy ${it.label}`}
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(it.text).then(() => {
-                          setCopied(i);
-                          setTimeout(() => setCopied((c) => (c === i ? null : c)), 1500);
-                        });
-                      }}
-                    >
-                      {copied === i ? <Check className="h-3.5 w-3.5 text-success-500" /> : <Copy className="h-3.5 w-3.5" />}
-                    </button>
+                    <CopyButton text={it.text} label={`Copy ${it.label}`} className="ml-auto rounded p-1 text-(--color-text-muted) hover:text-(--color-text)" />
                     {it.text.length <= 140 && (
                       <button type="button" className="rounded p-1 text-(--color-text-muted) hover:text-(--color-text)" aria-label={`Add ${it.label} as text`} title="Add as text at the playhead" onClick={() => onAddText(it.text, it.label)}>
                         <Plus className="h-3.5 w-3.5" />
@@ -276,9 +316,65 @@ export function ScriptWriterBox({ transcript, onAddText }: { transcript: string;
               ))}
             </ol>
           )}
+          {recent.length > 0 && (
+            <div className="flex flex-col gap-1" data-testid="cloud-script-recent">
+              <h4 className="mt-1 font-semibold">Recent scripts</h4>
+              {(showAll ? recent : recent.slice(0, 4)).map((r: SavedScript) => (
+                <button key={r.id} type="button" onClick={() => scriptWriterStore.set({ result: { kind: r.kind, items: r.items }, error: null })} className="flex flex-col rounded-lg px-2 py-1.5 text-left hover:bg-(--color-bg-subtle)">
+                  <span className="w-full truncate">{r.items[0].text}</span>
+                  <span className="text-[11px] text-(--color-text-faint)">
+                    {KIND_LABEL[r.kind] ?? "Script"} · {when(r.createdAt)}
+                  </span>
+                </button>
+              ))}
+              {recent.length > 4 && !showAll && (
+                <button type="button" onClick={() => setShowAll(true)} className="px-2 text-left text-(--color-text-muted) underline">
+                  Show {recent.length - 4} more
+                </button>
+              )}
+              <p className="px-2 text-[11px] text-(--color-text-faint)">Kept in your account for 30 days. A script in Transcript is saved with the project.</p>
+            </div>
+          )}
           <p className="text-(--color-text-faint)">AI-written — check facts before you publish.</p>
         </>
       )}
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The project's script (Transcript panel)
+// ---------------------------------------------------------------------------
+
+/** An editable script that belongs to the project. Keeps its own text while typing, so keystrokes don't redraw the editor. */
+export function ScriptEditor({ initial, onChange, onWriteWithAi }: { initial: string; onChange: (text: string) => void; onWriteWithAi: () => void }) {
+  const [text, setText] = useState(initial);
+  const { words, seconds } = speakingTime(text);
+  return (
+    <div className="flex flex-col gap-2 px-2 text-caption" data-testid="script-editor">
+      <textarea
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(e.target.value);
+        }}
+        rows={18}
+        aria-label="Script"
+        placeholder="Write or paste your script here, or let AI write a first version."
+        className={`${field} resize-y p-3 text-body-sm leading-6`}
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-(--color-text-muted)">
+          {words} word{words === 1 ? "" : "s"} · about {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} spoken
+        </span>
+        <CopyButton text={text} className={smallBtn}>
+          Copy all
+        </CopyButton>
+      </div>
+      <button type="button" className={smallBtn} onClick={onWriteWithAi}>
+        <Sparkles className="h-3.5 w-3.5" /> Write with AI
+      </button>
+      <p className="text-(--color-text-faint)">Saved with this project. It's your notes to read from: editing it doesn't change the video.</p>
+    </div>
   );
 }

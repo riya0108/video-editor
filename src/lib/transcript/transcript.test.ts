@@ -138,6 +138,12 @@ describe("background swap", () => {
 });
 
 describe("transcripts in project files", () => {
+  it("keeps the project's script", () => {
+    const { e } = project();
+    const base = { format: "clipbench-project", version: 1, id: "p1", name: "Talk", createdAt: "2026-10-26T00:00:00.000Z", savedAt: "2026-10-26T00:00:00.000Z", revision: 1, timeline: e.timeline, assets: [], aiResults: null, exportSettings: null, ui: { frame: 0 } } as const;
+    expect(parseProjectDocument(serializeProjectDocument({ ...base, script: "Line one\n\nLine two" } as never)).doc.script).toBe("Line one\n\nLine two");
+    expect(parseProjectDocument(JSON.stringify({ ...JSON.parse(serializeProjectDocument(base as never)), script: 5 })).doc.script).toBeUndefined();
+  });
   it("round-trips, drops malformed entries with a warning, and old files load without them", () => {
     const { e } = project();
     const base = { format: "clipbench-project", version: 1, id: "p1", name: "Talk", createdAt: "2026-10-26T00:00:00.000Z", savedAt: "2026-10-26T00:00:00.000Z", revision: 1, timeline: e.timeline, assets: [], aiResults: null, exportSettings: null, ui: { frame: 0 } } as const;
