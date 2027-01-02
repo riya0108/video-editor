@@ -52,7 +52,7 @@ All optional; see [`.env.example`](.env.example).
 
 | Variable | What it does |
 |---|---|
-| `PEXELS_API_KEY`, `PIXABAY_API_KEY` | Enable Pexels / Pixabay in the Studio's stock library (free keys). Openverse works without a key. |
+| `PEXELS_API_KEY`, `PIXABAY_API_KEY`, `COVERR_API_KEY` | Enable Pexels / Pixabay / Coverr in the Studio's stock library (free keys). Wikimedia Commons (videos), StockSnap (photos) and Openverse work without a key. |
 | `STOCK_PROXY_SECRET` | Signs stock download links; set it when running more than one server instance. |
 | `PUBLIC_ALLOW_NONCOMMERCIAL_MODELS` | Turns on features whose AI models are licensed for **non-commercial use only** (caption translation, voice cloning, RMBG-1.4). Leave it off for any commercial deployment. |
 | `TRUST_PROXY` | Which header holds the visitor's IP behind a proxy: `cloudflare` (CF-Connecting-IP) or `true` (last `X-Forwarded-For` entry). |

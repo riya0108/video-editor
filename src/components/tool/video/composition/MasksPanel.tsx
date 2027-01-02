@@ -21,7 +21,7 @@ import { NumberField, type KeyframeControl } from "./TransformPanel";
 
 export type MatteStatus = "none" | "ready" | "missing";
 
-function formatEta(sec: number): string {
+export function formatEta(sec: number): string {
   if (sec < 90) return `${Math.max(1, Math.round(sec))} s`;
   if (sec < 90 * 60) return `${Math.round(sec / 60)} min`;
   return `${(sec / 3600).toFixed(1)} h`;

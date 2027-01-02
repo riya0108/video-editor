@@ -20,7 +20,8 @@ export type EffectType =
   | "vignette"
   | "grain"
   | "glow"
-  | "opacity";
+  | "opacity"
+  | "greenscreen";
 
 export interface ParamDef {
   key: string;
@@ -91,6 +92,17 @@ export const EFFECT_DEFINITIONS: readonly EffectDefinition[] = [
     spill: (p) => p.radius * 1.5,
   },
   { type: "opacity", label: "Opacity", category: "stylize", params: [pct("amount", "Amount", 0, 1, 1)] },
+  {
+    type: "greenscreen",
+    label: "Green screen",
+    category: "stylize",
+    params: [
+      { key: "hue", label: "Screen color", min: 0, max: 360, step: 1, default: 120, unit: "" },
+      pct("strength", "Strength", 0, 1, 0.6),
+      pct("softness", "Soft edges", 0, 1, 0.3),
+      pct("spill", "Remove color glow", 0, 1, 1),
+    ],
+  },
 ];
 
 const BY_TYPE = new Map(EFFECT_DEFINITIONS.map((d) => [d.type, d]));

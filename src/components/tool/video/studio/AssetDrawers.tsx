@@ -17,14 +17,14 @@ const fmtDur = (s?: number) => (s === undefined ? "" : s >= 60 ? `${Math.floor(s
 // Stock
 // ---------------------------------------------------------------------------
 
-const PROVIDER_LABEL: Record<StockProvider, string> = { pexels: "Pexels", pixabay: "Pixabay", openverse: "Openverse" };
+const PROVIDER_LABEL: Record<StockProvider, string> = { pexels: "Pexels", pixabay: "Pixabay", coverr: "Coverr", commons: "Wikimedia Commons", stocksnap: "StockSnap", openverse: "Openverse" };
 const TYPES: { id: StockType; label: string; icon: typeof Film }[] = [
   { id: "video", label: "Videos", icon: Film },
   { id: "image", label: "Photos", icon: ImageIcon },
   { id: "audio", label: "Music & SFX", icon: Music },
 ];
 const SUGGESTIONS: Record<StockType, string[]> = {
-  video: ["city", "nature", "office", "ocean", "technology", "food"],
+  video: ["ocean", "city", "forest", "train", "snow", "food", "birds", "timelapse"],
   image: ["background", "abstract", "people", "travel", "texture", "sky"],
   audio: ["upbeat", "ambient", "piano", "whoosh", "applause", "rain"],
 };
@@ -63,9 +63,8 @@ export function StockDrawer({ onImport }: { onImport: (file: File, item: StockIt
     return () => audioRef.current?.pause();
   }, []);
 
-  const choices = providers && providerTypes ? (Object.keys(providerTypes) as StockProvider[]).filter((p) => providerTypes[p].includes(type)) : [];
-  const usable = choices.filter((p) => providers?.[p]);
-  const active = provider && usable.includes(provider) ? provider : (usable[0] ?? null);
+  const choices = providers && providerTypes ? (Object.keys(providerTypes) as StockProvider[]).filter((p) => providerTypes[p].includes(type) && providers[p]) : [];
+  const active = provider && choices.includes(provider) ? provider : (choices[0] ?? null);
 
   useEffect(() => {
     if (!active) return;
@@ -186,18 +185,13 @@ export function StockDrawer({ onImport }: { onImport: (file: File, item: StockIt
         ))}
       </div>
       {choices.length > 1 && (
-        <div className="flex items-center gap-1.5 text-[11px] text-(--color-text-muted)">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-(--color-text-muted)">
           From
           {choices.map((p) => (
-            <button key={p} type="button" disabled={!providers?.[p]} onClick={() => (setProvider(p), setPage(1), setItems([]))} className={`rounded-md px-2 py-0.5 font-medium disabled:opacity-40 ${active === p ? "bg-primary-500/15 text-primary-600 dark:text-primary-300" : "hover:bg-(--color-bg-subtle)"}`} title={providers?.[p] ? undefined : `Set ${p.toUpperCase()}_API_KEY on the server to enable`}>
+            <button key={p} type="button" onClick={() => (setProvider(p), setPage(1), setItems([]))} className={`rounded-md px-2 py-0.5 font-medium ${active === p ? "bg-primary-500/15 text-primary-600 dark:text-primary-300" : "hover:bg-(--color-bg-subtle)"}`}>
               {PROVIDER_LABEL[p]}
             </button>
           ))}
-        </div>
-      )}
-      {!active && providers && (
-        <div className="rounded-xl bg-(--color-bg-subtle) px-3 py-3 text-caption text-(--color-text-muted)">
-          Stock {type === "video" ? "videos" : "media"} need a free API key on the server. Add <code className="font-mono">PEXELS_API_KEY</code> (pexels.com/api) and/or <code className="font-mono">PIXABAY_API_KEY</code> (pixabay.com/api/docs) to <code className="font-mono">.env</code> and restart. Photos and music from Openverse work without a key.
         </div>
       )}
       {error && (
@@ -262,7 +256,17 @@ export function StockDrawer({ onImport }: { onImport: (file: File, item: StockIt
           Load more
         </button>
       )}
-      {active && <p className="px-1 text-[11px] text-(--color-text-faint)">Searches go to {PROVIDER_LABEL[active]} through the Clipbench server; imported files are processed on your device. Check each item's license — Openverse items may require credit.</p>}
+{active && (
+        <p className="px-1 text-[11px] text-(--color-text-faint)">
+          {active === "commons" ? "Real footage from Wikimedia Commons. Clips marked CC BY need a credit; we show you the line to paste." : active === "openverse" ? "Point at an item to see its license. Some need a credit; we show you the line to paste." : active === "coverr" ? <a href="https://coverr.co" target="_blank" rel="noopener" className="underline">Free videos by Coverr</a> : `Free to use, from ${PROVIDER_LABEL[active]}.`}
+        </p>
+      )}
+      <p className="rounded-lg bg-(--color-bg-subtle) px-3 py-2.5 text-[11px] text-(--color-text-muted)">
+        Want more? Download a free clip from{" "}
+        <a href="https://www.pexels.com/videos/" target="_blank" rel="noopener" className="underline">Pexels</a>,{" "}
+        <a href="https://pixabay.com/videos/" target="_blank" rel="noopener" className="underline">Pixabay</a> or{" "}
+        <a href="https://coverr.co" target="_blank" rel="noopener" className="underline">Coverr</a>, then drop the file anywhere on the editor.
+      </p>
     </div>
   );
 }

@@ -40,6 +40,7 @@ const SAMPLE: Record<string, React.CSSProperties> = {
   sharpen: { filter: "contrast(1.35) saturate(1.1)" },
   glow: { filter: "brightness(1.3) blur(.8px) saturate(1.4)" },
   opacity: { opacity: 0.4 },
+  greenscreen: { filter: "hue-rotate(80deg) saturate(1.6)" },
 };
 
 export default function EffectsPanel({ clip, frame, composition, locked, onAdd, onRemove, onMove, onToggle, onDraft, onCommit, keyframes }: EffectsPanelProps) {

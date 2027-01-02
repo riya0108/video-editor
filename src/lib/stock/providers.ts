@@ -4,11 +4,16 @@
  *
  *   pexels     photos + videos   free for commercial use, no attribution required   needs PEXELS_API_KEY
  *   pixabay    photos + videos   free for commercial use, no attribution required   needs PIXABAY_API_KEY
+ *   coverr     videos            free for commercial use; link back to Coverr      needs COVERR_API_KEY
+ *   commons    videos            Wikimedia Commons, only public domain, CC0 and   no key
+ *                                CC BY (credit shown); no share-alike clips.
+ *                                Mostly answered from footage-library.json
+ *   stocksnap  photos            CC0, through Openverse                            no key
  *   openverse  photos + audio    Creative Commons; filtered to commercial-use +     no key
  *                                modification licenses; attribution shown/kept
  */
 
-export type StockProvider = "pexels" | "pixabay" | "openverse";
+export type StockProvider = "pexels" | "pixabay" | "coverr" | "commons" | "stocksnap" | "openverse";
 export type StockType = "image" | "video" | "audio";
 
 export interface StockItem {
@@ -36,15 +41,23 @@ export interface StockItem {
 export const PROVIDER_TYPES: Record<StockProvider, StockType[]> = {
   pexels: ["image", "video"],
   pixabay: ["image", "video"],
+  coverr: ["video"],
+  commons: ["video"],
+  stocksnap: ["image"],
   openverse: ["image", "audio"],
 };
 
 export const PER_PAGE = 24;
 /** Openverse refuses page_size > 20 for anonymous (keyless) clients. */
 const OPENVERSE_PER_PAGE = 20;
+/** Commons mixes clips with lectures and whole films, so a page asks for more than it shows. */
+const COMMONS_PER_PAGE = 50;
+const COMMONS_MAX_SEC = 120;
+/** Commons is an uncensored archive: news, war, medicine and nudity sit next to landscapes. */
+const COMMONS_UNSUITABLE = /\b(attack|war|wars|warfare|missiles?|bomb\w*|shoot(ing|out)|gun\w*|weapons?|ammunition|airstrikes?|military|army|navy|naval|marines?|soldiers?|troops|police|riot\w*|protest\w*|crash\w*|accidents?|dead|death|corpses?|kill\w*|murder|suicide|executions?|injur\w*|wounds?|blood\w*|surg\w*|autopsy|syndrome|patients?|disease|tumou?r|nud\w*|naked|sex\w*|porn\w*|erotic\w*|penis|vagina\w*|vulva|breasts?|masturbat\w*|ejaculat\w*|topless|genital\w*|intercourse|fellatio|cunnilingus|foreskin|circumcis\w*|abuse|slaughter\w*|funerals?|nazi\w*|hitler|propaganda|elections?|president|minister|trailer|scholarly articles|open access media importer|interview|lecture|conference|speech|episode)\b/i;
 
 /** Upstream request for a search; null when the provider doesn't carry that type. */
-export function buildRequest(provider: StockProvider, type: StockType, query: string, page: number, keys: { pexels?: string; pixabay?: string }): { url: string; headers: Record<string, string> } | null {
+export function buildRequest(provider: StockProvider, type: StockType, query: string, page: number, keys: { pexels?: string; pixabay?: string; coverr?: string }): { url: string; headers: Record<string, string> } | null {
   if (!PROVIDER_TYPES[provider].includes(type)) return null;
   const q = encodeURIComponent(query.trim());
   const p = Math.max(1, Math.min(50, Math.floor(page) || 1));
@@ -60,6 +73,23 @@ export function buildRequest(provider: StockProvider, type: StockType, query: st
       const base = type === "image" ? "https://pixabay.com/api/" : "https://pixabay.com/api/videos/";
       return { url: `${base}?key=${encodeURIComponent(keys.pixabay)}&q=${q}&per_page=${PER_PAGE}&page=${p}&safesearch=true`, headers: {} };
     }
+    case "coverr": {
+      if (!keys.coverr) return null;
+      return { url: `https://api.coverr.co/videos?${q ? `query=${q}&` : ""}page=${p - 1}&page_size=${PER_PAGE}&urls=true`, headers: { "x-api-key": keys.coverr } };
+    }
+    case "commons": {
+      // The search box is full of operators (incategory:, -word, "…"); a visitor's words are only ever words.
+      const words = query.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim() || "nature";
+      const params = new URLSearchParams({
+        action: "query", format: "json", formatversion: "2", generator: "search", gsrnamespace: "6",
+        gsrsearch: `${words} filetype:video filew:>1200 haslicense:unrestricted|attribution`,
+        gsrlimit: String(COMMONS_PER_PAGE), gsroffset: String((p - 1) * COMMONS_PER_PAGE),
+        prop: "videoinfo", viprop: "url|size|mime|extmetadata|derivatives", viextmetadatafilter: "LicenseShortName|Artist|Categories|ImageDescription", viurlwidth: "400",
+      });
+      return { url: `https://commons.wikimedia.org/w/api.php?${params}`, headers: {} };
+    }
+    case "stocksnap":
+      return { url: `https://api.openverse.org/v1/images/?q=${q || "nature"}&page=${p}&page_size=${OPENVERSE_PER_PAGE}&source=stocksnap&license=cc0,pdm&mature=false`, headers: {} };
     case "openverse": {
       const kind = type === "image" ? "images" : "audio";
       return { url: `https://api.openverse.org/v1/${kind}/?q=${q || "nature"}&page=${p}&page_size=${OPENVERSE_PER_PAGE}&license_type=commercial,modification&mature=false`, headers: {} };
@@ -127,7 +157,41 @@ export function normalizeResponse(provider: StockProvider, type: StockType, raw:
     }
     return { items, hasMore: items.length > 0 && total > PER_PAGE * page };
   }
-  // openverse
+  if (provider === "coverr") {
+    for (const v of arr(r.hits)) {
+      const urls = obj(v.urls);
+      const url = str(urls.mp4_download) || str(urls.mp4);
+      if (!url || v.is_premium === true) continue; // premium files carry a watermark
+      items.push({ id: `coverr-${str(v.id)}`, provider, type, title: str(v.title, "Coverr video"), thumb: str(v.thumbnail) || str(v.poster), url, width: num(v.max_width), height: num(v.max_height), durationSec: num(v.duration), author: "Coverr", authorUrl: "https://coverr.co", pageUrl: "https://coverr.co", license: "Coverr License" });
+    }
+    return { items, hasMore: page < (num(r.pages) ?? 0) };
+  }
+  if (provider === "commons") {
+    const pages = arr(obj(r.query).pages).sort((a, b) => (num(a.index) ?? 0) - (num(b.index) ?? 0));
+    for (const p of pages) {
+      const v = arr(p.videoinfo)[0] ?? {};
+      const meta = obj(v.extmetadata);
+      const license = str(obj(meta.LicenseShortName).value);
+      const sec = num(v.duration);
+      // Checked here again, not only in the search: share-alike terms would reach the customer's own video.
+      const free = /^(cc0|public domain|pd\b)/i.test(license);
+      if (!free && !/^cc by \d/i.test(license)) continue;
+      if (!sec || sec > COMMONS_MAX_SEC) continue;
+      if (COMMONS_UNSUITABLE.test(`${str(p.title)} ${str(obj(meta.Categories).value)} ${str(obj(meta.ImageDescription).value)}`.replace(/_/g, " "))) continue;
+      // Only files today's browsers decode: WebM (VP8/VP9/AV1). The originals can be Ogg Theora or 4K.
+      const files = arr(v.derivatives).filter((d) => str(d.type).startsWith("video/webm")).map((d) => ({ url: str(d.src), width: num(d.width), height: num(d.height) }));
+      if (str(v.mime) === "video/webm") files.push({ url: str(v.url), width: num(v.width), height: num(v.height) });
+      const best = pickRendition(files);
+      if (!best || (best.width ?? 0) < 600) continue;
+      const title = str(p.title).replace(/^File:/, "").replace(/\.\w+$/, "");
+      const author = str(obj(meta.Artist).value).replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().slice(0, 80) || "Unknown";
+      items.push({ id: `commons-${num(p.pageid) ?? title}`, provider, type, title, thumb: str(v.thumburl), url: best.url, width: best.width, height: best.height, durationSec: sec, author, pageUrl: str(v.descriptionurl), license: free ? "Free to use, no credit needed" : license, attribution: free ? undefined : `"${title}" by ${author}, ${license}, via Wikimedia Commons.` });
+    }
+    // Short clips are what people look for as footage; the order is otherwise the search's own.
+    items.sort((a, b) => Number(a.durationSec! > 45) - Number(b.durationSec! > 45));
+    return { items, hasMore: !!r.continue && page < 20 };
+  }
+  // openverse, and StockSnap through it
   for (const o of arr(r.results)) {
     const url = str(o.url);
     if (!url) continue;
@@ -147,7 +211,7 @@ export function normalizeResponse(provider: StockProvider, type: StockType, raw:
       authorUrl: str(o.creator_url) || undefined,
       pageUrl: str(o.foreign_landing_url),
       license,
-      attribution: str(o.attribution) || undefined,
+      attribution: /^(cc0|pdm)$/i.test(str(o.license)) ? undefined : str(o.attribution) || undefined,
     });
   }
   const pageCount = num(r.page_count) ?? 0;

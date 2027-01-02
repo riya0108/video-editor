@@ -1,3 +1,4 @@
+import { keyGreenScreen } from "./green-screen";
 import { getEffectDefinition, type EffectType } from "./registry";
 
 /**
@@ -323,6 +324,7 @@ const KERNELS: Record<EffectType, Kernel> = {
     unpremultiply(buf);
     return buf;
   },
+  greenscreen: (buf, p) => keyGreenScreen(buf, p),
   opacity: (buf, p) => {
     for (let i = 3; i < buf.length; i += 4) buf[i] *= clamp01(p.amount);
     return buf;

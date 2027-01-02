@@ -43,7 +43,7 @@ import { normalizeTextStyle, type TextStyle } from "../../../../lib/timeline/tex
 import { normalizeShapeSpec, shapePreset, type ShapePreset } from "../../../../lib/timeline/shape-style";
 import { GRAPHICS_LIBRARY } from "../../../../lib/graphics/library";
 import { svgSpecFromMarkup } from "../../../../lib/graphics/svg";
-import { addTextLayer as addTextLayerOp, addTrack as addTrackOp, insertClip as insertClipOp, setClipAudio as setClipAudioOp, type AuthoredContentPatch } from "../../../../lib/timeline/operations";
+import { setCompositionSettings, addTextLayer as addTextLayerOp, addTrack as addTrackOp, insertClip as insertClipOp, setClipAudio as setClipAudioOp, type AuthoredContentPatch } from "../../../../lib/timeline/operations";
 import { activeMotionSlots, applyMotionPreset, type MotionSlot } from "../../../../lib/animation/motion-presets";
 import { STICKERS } from "../../../../lib/graphics/stickers";
 import { DEFAULT_BRAND_KIT, loadBrandKit, logoPosition, saveBrandKit, type BrandKit } from "../../../../lib/brand/brand-kit";
@@ -64,6 +64,9 @@ import MasksPanel, { type BackgroundRemovalState } from "../composition/MasksPan
 import { canRemoveBackground, generateClipMatte, matteSourceIdFor } from "../../../../lib/composition/matte-generation";
 import type { MaskPatch } from "../../../../lib/masks/model";
 import AIPanel from "../composition/AIPanel";
+import { clearGreenScreen, detectScreenHue, greenScreenOf, setGreenScreen } from "../../../../lib/effects/green-screen";
+import AiToolsHub, { aiToolById, BackgroundTool } from "./AiToolsHub";
+import { AI_TOOLS, type AiTool, type AiToolId } from "./ai-tools-catalog";
 import VideoExportPanel from "../composition/VideoExportPanel";
 import type { RenderDeps } from "../../../../lib/render/job";
 import { AIEditingSession } from "../../../../lib/ai/session";
@@ -110,7 +113,7 @@ import { flattenMenus, keyLabel, matchesKeys, type Menu } from "./commands";
 import { buildMenus, CANVAS_MENU, CLIP_MENU, DEFAULT_LAYOUT, nearestCut, pickCommands, toolCommands, TOOLS, WORKSPACES, type DockTab, type InOut, type StudioLayout } from "./studio-menus";
 import { ASPECTS, AspectGlyph, CanvasSettings, ElementsDrawer, MediaDrawer, TextDrawer, type TextPreset } from "./LibraryDrawers";
 import StartScreen from "./StartScreen";
-import { CloudAccountButton, CloudPanel, CloudProvider } from "./CloudAccount";
+import { CloudAccountButton, CloudProvider } from "./CloudAccount";
 import { ScriptEditor, ScriptWriterBox, TranslateCaptionsBox } from "./CloudTextTools";
 import { BrandDrawer, StockDrawer } from "./AssetDrawers";
 import { CaptionTemplates, MotionPresetPicker } from "./TemplateGalleries";
@@ -144,9 +147,16 @@ const RAIL: { id: RailId; label: string; icon: typeof ImagePlus; title: string; 
   { id: "transcript", label: "Transcript", icon: ScrollText, title: "Transcript & clips", subtitle: "Edit by deleting words · make shorts · keep your script" },
   { id: "audio", label: "Audio", icon: Music, title: "Audio", subtitle: "Clean voice, separate stems, duck music, sync to the beat" },
   { id: "transitions", label: "Transitions", icon: ArrowLeftRight, title: "Transitions", subtitle: "Between clips, or in and out of one" },
-  { id: "ai", label: "AI tools", icon: Sparkles, title: "AI tools", subtitle: "Detect, cut and reframe automatically" },
+  { id: "ai", label: "AI tools", icon: Sparkles, title: "AI tools", subtitle: "Pick what you want to do" },
   { id: "brand", label: "Brand", icon: Palette, title: "Brand kit", subtitle: "Your logo, colors and fonts — on every project" },
 ];
+
+/** Whether a clip has what an AI tool works on. */
+function aiToolFits(tool: AiTool | null, c: Clip): boolean {
+  if (!tool?.needs) return false;
+  if (tool.needs === "sound") return isAudibleKind(c.content.kind);
+  return canRemoveBackground(c) && (tool.needs === "picture" || isTrimmableContent(c.content));
+}
 
 const LAYOUT_KEY = "clipbench.studio.layout";
 function readLayout(): StudioLayout {
@@ -316,6 +326,8 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   const transcriptsRef = useRef<Record<string, SourceWord[]>>({});
   transcriptsRef.current = Object.fromEntries(transcripts);
   const [transcriptBusy, setTranscriptBusy] = useState<Busy | null>(null);
+  /** The AI tool whose page is open; null = the list of tools. */
+  const [aiTool, setAiTool] = useState<AiToolId | null>(null);
   const [transcriptTab, setTranscriptTab] = useState<"words" | "clips" | "script">("words");
   /** The project's script. A ref, so typing doesn't redraw the editor; the key remounts its text box when it changes from outside. */
   const scriptRef = useRef("");
@@ -462,6 +474,17 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   useEffect(() => audioStore?.onChange(() => bump()), [audioStore]);
   // The media list in the Media drawer follows the registry.
   useEffect(() => registry.onChange(() => bump()), [registry]);
+
+  // The AI tools list shows which tools are at work: redraw when one starts or ends (not on every progress step).
+  useEffect(() => {
+    if (!aiSession) return;
+    let before = "";
+    return aiSession.queue.subscribe(() => {
+      const now = aiSession.queue.jobs.map((j) => j.status).join();
+      if (now !== before) bump();
+      before = now;
+    });
+  }, [aiSession]);
 
   const engine = engineRef.current;
   const timeline = engine?.timeline ?? null;
@@ -1311,6 +1334,24 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
     setSelection([clip.id]);
     seek(clip.timelineStart);
   };
+  /** Opens an AI tool on its own page (or the panel it lives in), on a clip that suits it. */
+  const openAiTool = (id: AiToolId) => {
+    const t = aiToolById(id)!;
+    if (t.panel) {
+      if (id === "shorts") setTranscriptTab("clips");
+      if (id === "edit-text") setTranscriptTab("words");
+      setPanel(t.panel.id as RailId);
+      return;
+    }
+    if (t.needs && !(selectedClip && aiToolFits(t, selectedClip))) {
+      const here = Object.values(timeline.clips).filter((c) => aiToolFits(t, c));
+      const under = here.filter((c) => frame >= c.timelineStart && frame < clipTimelineEnd(c));
+      const only = under.length === 1 ? under[0] : here.length === 1 ? here[0] : null;
+      if (only) setSelection([only.id]);
+    }
+    setAiTool(id);
+    setPanel("ai");
+  };
   const setComposition = (patch: Partial<CompositionSettings>) => apply(engine.setCompositionSettings(patch));
 
   const selectedClip = selectedIds.length === 1 ? timeline.clips[selectedIds[0]] : undefined;
@@ -1364,6 +1405,36 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
       await registry.setGenerated(sourceId, "matte-track", label, "background-removal", out.chunks.map((c) => ({ frame: c.firstFrame, bytes: c.bytes, width: out.width, height: out.height })));
     }
     return { sourceId, report: out.report };
+  };
+
+  /** The clip's own picture at the playhead (or its nearest frame) and where that is in the source. */
+  const pictureOf = async (clip: Clip) => {
+    const c = clip.content;
+    const info = "source" in c && c.source ? provider.getSourceInfo(c.source.sourceId) : undefined;
+    if (!info || !("source" in c) || !c.source) return null;
+    const at = isTrimmableContent(c) ? Math.max(c.sourceInFrame, Math.min(c.sourceOutFrame - 1, c.sourceInFrame + frameRef.current - clip.timelineStart)) : 0;
+    const image = await provider.getExactFrame({ sourceId: c.source.sourceId, sourceFrame: at, slotKey: `${clip.id}#picture` });
+    return { image, width: info.width, height: info.height, time: at / FPS };
+  };
+  /** Finds the green or blue behind the subject and keys it out. False when there is no such screen. */
+  const keyScreen = async (clip: Clip): Promise<boolean> => {
+    const pic = await pictureOf(clip).catch(() => null);
+    if (!pic) return false;
+    const small = document.createElement("canvas");
+    small.width = 160;
+    small.height = Math.max(1, Math.round((160 * pic.height) / pic.width));
+    const g = small.getContext("2d", { willReadFrequently: true })!;
+    g.drawImage(pic.image, 0, 0, small.width, small.height);
+    const hue = detectScreenHue(g.getImageData(0, 0, small.width, small.height).data, small.width, small.height);
+    if (hue === null || !engine.timeline.clips[clip.id]) return false;
+    apply(engine.transact((tl) => setGreenScreen(tl, clip.id, { hue })));
+    return true;
+  };
+  /** Cuts the subject out (unless it already is) and puts solid chroma green behind it. */
+  const putOnGreen = async (clip: Clip) => {
+    if (!clip.visual?.matte) await removeBackground(clip);
+    const now = engine.timeline.clips[clip.id];
+    if (now?.visual?.matte) await runSwap(now, { kind: "color", color: "#00b140" });
   };
 
   const removeBackground = async (clip: Clip) => {
@@ -1613,7 +1684,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
           )}
           {tab === "cutout" && (
             <BackgroundSwapSection
-              hasCutout={!!clip.visual?.matte}
+              hasCutout={!!clip.visual?.matte || !!greenScreenOf(timeline, clip.id)}
               canBlur={isTrimmableContent(clip.content)}
               brandColors={brand.colors}
               onColor={(color) => void runSwap(clip, { kind: "color", color })}
@@ -1712,7 +1783,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
               />
             </div>
             {transcriptTab === "script" ? (
-              <ScriptEditor key={scriptKey} initial={scriptRef.current} onChange={setScript} onWriteWithAi={() => setPanel("ai")} />
+              <ScriptEditor key={scriptKey} initial={scriptRef.current} onChange={setScript} onWriteWithAi={() => openAiTool("script")} />
             ) : transcriptTab === "words" ? (
               <TranscriptPanel
                 words={words}
@@ -1902,41 +1973,102 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
         );
         break;
       }
-      case "ai":
-        body = aiSession && (
-          <AIPanel
-            session={aiSession}
-            timeline={timeline}
-            clip={selectedClip && (selectedClip.content as { source?: unknown }).source && selectedClip.content.kind !== "caption" ? selectedClip : null}
-            frame={frame}
-            onApply={(edit) => {
-              const r = engine.transact(edit);
-              apply(r);
-              return r.ok ? null : r.error.message;
-            }}
-            onSeek={seek}
-            sourceSize={(c) => {
-              const id = (c.content as { source?: { sourceId: string } }).source?.sourceId;
-              return id ? (provider.getSourceInfo(id) ?? null) : null;
-            }}
-            pictureToComp={(clipId, f) => {
-              const layer = resolveClipLayer(engine.timeline, clipId, f, { getSourceInfo: (id) => provider.getSourceInfo(id), measurer });
-              return layer ? (nx, ny) => applyToPoint(layer.matrix, { x: nx * layer.width, y: ny * layer.height }) : null;
-            }}
-            layers={timeline.trackIds.flatMap((tid) => timeline.tracks[tid].clipIds.map((cid) => ({ id: cid, label: `${timeline.tracks[tid].name}` })))}
+      case "ai": {
+        const toolDefn = aiToolById(aiTool);
+        const fits = (c: Clip) => aiToolFits(toolDefn, c);
+        const clip = selectedClip && fits(selectedClip) ? selectedClip : null;
+        const isVideo = !!clip && isTrimmableContent(clip.content);
+        const swap = clip && (
+          <BackgroundSwapSection
+            hasCutout
+            canBlur={isVideo && !!clip.visual?.matte}
+            brandColors={brand.colors}
+            onColor={(color) => void runSwap(clip, { kind: "color", color })}
+            onImage={(file) => void runSwap(clip, { kind: "image-file", file })}
+            onBlur={(radius) => void runSwap(clip, { kind: "blur", radius })}
           />
         );
+        const screen = clip ? greenScreenOf(timeline, clip.id) : undefined;
         body = (
-          <>
-            {body}
-            <ScriptWriterBox transcript={captionTexts(captionTargetTrack()).map((c) => c.text.trim()).filter(Boolean).join(" ")} onAddText={addScriptText} onToTranscript={scriptToTranscript} />
-            <CloudPanel />
-          </>
+          <AiToolsHub
+            tool={toolDefn}
+            onOpen={openAiTool}
+            onHome={() => setAiTool(null)}
+            clip={clip && { id: clip.id, label: clipName(clip) }}
+            choices={toolDefn ? timeline.trackIds.flatMap((t) => timeline.tracks[t].clipIds.map((id) => timeline.clips[id])).filter(fits).map((c) => ({ id: c.id, label: clipName(c) })) : []}
+            onPickClip={(id) => {
+              const c = timeline.clips[id];
+              setSelection([id]);
+              if (frame < c.timelineStart || frame >= clipTimelineEnd(c)) seek(c.timelineStart);
+            }}
+            onAddMedia={() => setPanel("media")}
+            working={new Set(AI_TOOLS.filter((t) => (t.id === "remove-bg" && !!bgRemoval.busy) || aiSession?.queue.jobs.some((j) => t.features?.includes(j.feature) && (j.status === "queued" || j.status === "processing"))).map((t) => t.id))}
+          >
+            {aiTool === "script" ? (
+              <ScriptWriterBox transcript={captionTexts(captionTargetTrack()).map((c) => c.text.trim()).filter(Boolean).join(" ")} onAddText={addScriptText} onToTranscript={scriptToTranscript} />
+            ) : clip && (aiTool === "remove-bg" || aiTool === "green-screen" || aiTool === "add-green" || aiTool === "change-bg") ? (
+              <BackgroundTool
+                key={`${aiTool}-${clip.id}`}
+                mode={aiTool}
+                locked={locked}
+                isVideo={isVideo}
+                cutOut={!!clip.visual?.matte}
+                removal={bgRemoval.clipId === clip.id ? bgRemoval : { busy: null, error: null, report: null }}
+                onRemove={() => void removeBackground(clip)}
+                onCancel={() => bgAbortRef.current?.abort()}
+                onRestore={() => commitVisuals({ [clip.id]: { matte: null } })}
+                onAddGreen={() => void putOnGreen(clip)}
+                screen={screen?.enabled ? (screen.params as { hue: number; strength: number; softness: number; spill: number }) : null}
+                onKeyScreen={() => keyScreen(clip)}
+                onScreen={(params) => apply(engine.transact((tl) => setGreenScreen(tl, clip.id, params)))}
+                onScreenDraft={(params) => setEffectDraft(params && screen ? { clipId: clip.id, effectId: screen.id, params } : null)}
+                onClearScreen={() => apply(engine.transact((tl) => clearGreenScreen(tl, clip.id)))}
+                onOpen={openAiTool}
+                swap={swap}
+              />
+            ) : (
+              aiSession &&
+              clip &&
+              toolDefn?.features && (
+                <AIPanel
+                  key={`${toolDefn.id}-${clip.id}`}
+                  session={aiSession}
+                  features={toolDefn.features}
+                  action={toolDefn.action!}
+                  timeline={timeline}
+                  clip={clip}
+                  frame={frame}
+                  onApply={(edit) => {
+                    const r = engine.transact(edit);
+                    apply(r);
+                    return r.ok ? null : r.error.message;
+                  }}
+                  onSeek={seek}
+                  sourceSize={(c) => {
+                    const id = (c.content as { source?: { sourceId: string } }).source?.sourceId;
+                    return id ? (provider.getSourceInfo(id) ?? null) : null;
+                  }}
+                  pictureToComp={(clipId, f) => {
+                    const layer = resolveClipLayer(engine.timeline, clipId, f, { getSourceInfo: (id) => provider.getSourceInfo(id), measurer });
+                    return layer ? (nx, ny) => applyToPoint(layer.matrix, { x: nx * layer.width, y: ny * layer.height }) : null;
+                  }}
+                  layers={timeline.trackIds.filter((t) => timeline.tracks[t].kind !== "audio" && timeline.tracks[t].kind !== "caption").flatMap((t) => timeline.tracks[t].clipIds.map((id) => ({ id, label: clipName(timeline.clips[id]) })))}
+                  pictureAt={() => pictureOf(clip)}
+                  fitCanvas={(tl, aspect) => {
+                    const { width, height } = tl.composition;
+                    const shape = Math.abs(width / height / aspect - 1) > 0.02 && ASPECTS.find((x) => Math.abs(x.width / x.height / aspect - 1) < 0.02);
+                    return shape ? setCompositionSettings(tl, { width: shape.width, height: shape.height }) : tl;
+                  }}
+                />
+              )
+            )}
+          </AiToolsHub>
         );
         break;
+      }
     }
     return (
-      <Drawer title={def.title} subtitle={def.subtitle} width={layout.leftW} onClose={() => setPanel(null)}>
+      <Drawer title={def.title} subtitle={def.id === "ai" && aiTool ? undefined : def.subtitle} width={layout.leftW} onClose={() => setPanel(null)}>
         {body}
       </Drawer>
     );
@@ -1982,7 +2114,6 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
       return timelineApi.current;
     },
     captionTrack: captionTargetTrack(),
-    canRemoveBackground: !!selectedClip && canRemoveBackground(selectedClip) && !bgRemoval.busy,
     apply,
     commitVisuals,
     setSelection,
@@ -2024,7 +2155,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
     addTransition: addTransitionAt,
     applyMotion,
     normalize: selectedClip && peakSource ? () => apply(engine.normalizeClipAudio(selectedClip.id, clipPeakDb(selectedClip, peakSource, FPS))) : null,
-    removeBackground: (c) => void removeBackground(c),
+    openAiTool,
     openTranscript: (t) => {
       setTranscriptTab(t);
       setPanel("transcript");

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { searchFootage } from "./footage-library";
 import { buildRequest, normalizeResponse } from "./providers";
 import { signedProxyPath, verifySigned } from "./signing";
 
@@ -30,6 +31,41 @@ describe("stock providers", () => {
     const { items, hasMore } = normalizeResponse("openverse", "audio", { page: 1, page_count: 3, results: [{ id: "a1", title: "Rain", url: "https://cdn.example/rain.mp3", creator: "Bo", license: "by", license_version: "4.0", duration: 61500, foreign_landing_url: "https://example/rain", attribution: '"Rain" by Bo is licensed under CC BY 4.0.' }] });
     expect(hasMore).toBe(true);
     expect(items[0]).toMatchObject({ license: "CC BY 4.0", durationSec: 61.5, attribution: '"Rain" by Bo is licensed under CC BY 4.0.' });
+  });
+
+  it("asks Commons only for free footage, and never passes search operators on", () => {
+    const u = new URL(buildRequest("commons", "video", 'sea" incategory:Films -cat', 2, {})!.url);
+    expect(u.searchParams.get("gsrsearch")).toBe("sea incategory Films cat filetype:video filew:>1200 haslicense:unrestricted|attribution");
+    expect(u.searchParams.get("gsroffset")).toBe("50");
+  });
+
+  it("keeps only short, playable, share-alike-free Commons clips", () => {
+    const clip = (index: number, license: string, over = {}) => ({ index, pageid: index, title: `File:Clip ${index}.webm`, videoinfo: [{ duration: 12, width: 3840, height: 2160, mime: "video/webm", url: "https://upload.wikimedia.org/4k.webm", thumburl: "https://thumb.wikimedia.org/a.jpg", derivatives: [{ type: "video/quicktime", src: "https://x/a.mov", width: 1920 }, { type: 'video/webm; codecs="vp9"', src: "https://upload.wikimedia.org/hd.webm", width: 1920, height: 1080 }], extmetadata: { LicenseShortName: { value: license }, Artist: { value: '<a href="x">Ann &amp; Bo</a>' } }, ...over }] });
+    const { items } = normalizeResponse("commons", "video", { query: { pages: [clip(3, "CC BY 4.0"), clip(1, "CC0", { duration: 60 }), clip(2, "CC BY-SA 4.0"), clip(4, "CC0", { duration: 900 }), clip(5, "CC0", { mime: "application/ogg", derivatives: [] })] } });
+    expect(items.map((i) => i.id)).toEqual(["commons-3", "commons-1"]);
+    expect(items[0]).toMatchObject({ url: "https://upload.wikimedia.org/hd.webm", author: "Ann & Bo", attribution: '"Clip 3" by Ann & Bo, CC BY 4.0, via Wikimedia Commons.' });
+    expect(items[1].attribution).toBeUndefined();
+  });
+
+  it("leaves out Commons clips that don't belong in a stock library", () => {
+    const page = (title: string, categories = "") => ({ index: 1, title: `File:${title}.webm`, videoinfo: [{ duration: 9, width: 1920, height: 1080, mime: "video/webm", url: "https://upload.wikimedia.org/a.webm", derivatives: [], extmetadata: { LicenseShortName: { value: "CC0" }, Categories: { value: categories } } }] });
+    const { items } = normalizeResponse("commons", "video", { query: { pages: [page("Drone attack on the city"), page("Beach", "Nude beaches|Videos"), page("Warm light in the forest")] } });
+    expect(items.map((i) => i.title)).toEqual(["Warm light in the forest"]);
+  });
+
+  it("searches the shipped footage by title and topic, plural or not", () => {
+    const e = (id: string, title: string, topics: string) => ({ clip: { id, title, topics } as never, title: new Set(title.toLowerCase().split(" ")), topics: new Set(topics.split(" ")) });
+    const index = [e("a", "Harbour", "boat sea"), e("b", "Red boat", "sea"), e("c", "Forest", "tree")];
+    expect(searchFootage("Boats", 1, index).items.map((i) => i.id)).toEqual(["b", "a"]);
+    expect(searchFootage("boat forest", 1, index).total).toBe(0);
+    expect(searchFootage("", 1, index).total).toBe(3);
+  });
+
+  it("reads Coverr, without its watermarked premium clips", () => {
+    expect(buildRequest("coverr", "video", "sea", 1, {})).toBeNull();
+    const { items, hasMore } = normalizeResponse("coverr", "video", { pages: 3, hits: [{ id: "a", title: "Sea", duration: 9, urls: { mp4_download: "https://storage.coverr.co/a" } }, { id: "b", is_premium: true, urls: { mp4: "https://storage.coverr.co/b" } }] });
+    expect(items.map((i) => i.id)).toEqual(["coverr-a"]);
+    expect(hasMore).toBe(true);
   });
 
   it("ignores malformed upstream data instead of throwing", () => {

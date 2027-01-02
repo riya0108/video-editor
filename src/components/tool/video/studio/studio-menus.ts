@@ -14,6 +14,7 @@ import type { SafeZonePreset } from "../../../../lib/composition";
 import type { PreviewApi } from "../composition/CompositionPreview";
 import type { TimelineApi, TimelineTool } from "../composition/TimelinePanel";
 import { ASPECTS, TEXT_PRESETS, type TextPreset } from "./LibraryDrawers";
+import { AI_TOOL_GROUPS, type AiToolId } from "./ai-tools-catalog";
 import type { Command, Menu, MenuEntry } from "./commands";
 
 /** THE EDITOR'S COMMANDS — built fresh on every render from the current selection, so what's greyed out is always right. */
@@ -79,7 +80,6 @@ export interface StudioContext {
   preview: PreviewApi | null;
   timelineView: TimelineApi | null;
   captionTrack: string | null;
-  canRemoveBackground: boolean;
   apply: (r: EditResult) => void;
   commitVisuals: (p: Record<string, ClipVisualPatch>) => void;
   setSelection: (ids: string[]) => void;
@@ -104,7 +104,7 @@ export interface StudioContext {
   addTransition: (from: string | null, to: string | null, type: string) => void;
   applyMotion: (clipId: string, slot: MotionSlot, id: string | null) => void;
   normalize: (() => void) | null;
-  removeBackground: (clip: Clip) => void;
+  openAiTool: (id: AiToolId) => void;
   openTranscript: (tab: "words" | "clips") => void;
   setComposition: (p: Partial<CompositionSettings>) => void;
   openSearch: () => void;
@@ -326,7 +326,7 @@ export function buildMenus(c: StudioContext): Menu[] {
         go("text-all", "All text styles…", "text"),
         "-",
         go("captions", "Captions…", "captions", "subtitles generate auto transcribe"),
-        go("script", "Write a script…", "ai", "ai hook title"),
+        { id: "script", label: "Write a script…", run: () => c.openAiTool("script"), also: "ai hook title" },
         go("brand-text", "Brand fonts and colors…", "brand", "logo"),
       ],
     },
@@ -373,21 +373,11 @@ export function buildMenus(c: StudioContext): Menu[] {
       id: "ai",
       label: "AI",
       items: [
-        { id: "remove-bg", label: "Remove background", disabled: !c.canRemoveBackground || locked, run: () => (c.openTab("cutout"), c.removeBackground(clip!)), also: "cutout green screen" },
-        { id: "swap-bg", label: "Replace or blur background…", disabled: noVisual, run: () => c.openTab("cutout") },
+        go("ai-tools", "All AI tools", "ai", "list help"),
+        ...AI_TOOL_GROUPS.flatMap((g): MenuEntry[] => ["-", ...g.tools.map((t): Command => ({ id: `ai-${t.id}`, label: t.name, run: () => c.openAiTool(t.id), also: t.also }))]),
         "-",
-        go("auto-captions", "Auto captions…", "captions", "subtitles speech"),
-        { id: "edit-by-text", label: "Edit by deleting words…", run: () => c.openTranscript("words"), also: "transcript filler um pauses silence" },
-        { id: "shorts", label: "Turn a long video into shorts…", run: () => c.openTranscript("clips"), also: "clips reels highlights" },
-        "-",
-        go("clean", "Clean up voice…", "audio", "noise denoise"),
-        go("stems", "Separate vocals and music…", "audio", "stems karaoke"),
         go("duck", "Lower music under speech…", "audio", "ducking"),
         go("beats", "Cut to the beat…", "audio", "music sync"),
-        "-",
-        go("ai-tools", "Detect scenes, silence and faces…", "ai", "reframe auto cut"),
-        go("translate", "Translate captions…", "captions", "language"),
-        go("cloud", "Cloud AI and credits…", "ai", "plan account"),
       ],
     },
     {
@@ -472,5 +462,5 @@ export function pickCommands(menus: Menu[], ids: string[]): MenuEntry[] {
   while (out[out.length - 1] === "-") out.pop();
   return out;
 }
-export const CLIP_MENU = ["cut", "copy", "paste", "paste-attrs", "duplicate", "-", "split", "trim-start", "trim-end", "-", "transform", "arrange", "looks", "motion-in", "motion-out", "fade-in", "fade-out", "-", "remove-bg", "mute", "normalize", "-", "clip-track-lock", "clip-track-hide", "-", "delete", "ripple-delete"];
+export const CLIP_MENU = ["cut", "copy", "paste", "paste-attrs", "duplicate", "-", "split", "trim-start", "trim-end", "-", "transform", "arrange", "looks", "motion-in", "motion-out", "fade-in", "fade-out", "-", "ai-remove-bg", "ai-green-screen", "-", "mute", "normalize", "-", "clip-track-lock", "clip-track-hide", "-", "delete", "ripple-delete"];
 export const CANVAS_MENU = ["paste", "select-all", "-", "canvas", "zoom-fit", "zoom-100", "fullscreen", "-", "rulers", "guides", "snap-canvas", "safe"];

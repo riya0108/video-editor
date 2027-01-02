@@ -359,7 +359,7 @@ describe("effects on every layer kind (video, image, transparent PNG, bg-removed
 
 describe("registry", () => {
   it("defines exactly the 12 required effects with sane param ranges", () => {
-    expect(EFFECT_DEFINITIONS.map((d) => d.type).sort()).toEqual(["blur", "brightness", "contrast", "exposure", "glow", "grain", "opacity", "saturation", "sharpen", "temperature", "tint", "vignette"]);
+    expect(EFFECT_DEFINITIONS.map((d) => d.type).sort()).toEqual(["blur", "brightness", "contrast", "exposure", "glow", "grain", "greenscreen", "opacity", "saturation", "sharpen", "temperature", "tint", "vignette"]);
     for (const d of EFFECT_DEFINITIONS) for (const p of d.params) expect(p.default >= p.min && p.default <= p.max, `${d.type}.${p.key}`).toBe(true);
   });
 });
