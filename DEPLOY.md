@@ -97,7 +97,7 @@ node scripts/razorpay-setup.mjs
 
 **Is it up?** The live server reports to the database every minute while it's running and its Cloudflare Tunnel is connected. GitHub looks for those reports about every 10 minutes ([uptime.yml](.github/workflows/uptime.yml); runs are often late) and opens an issue when they stop, which GitHub emails to the repository's owner. If the issue says the database didn't answer, Supabase has probably paused the project: restore it in the Supabase dashboard. Otherwise check that the server is running in Oracle, then the commands below. (GitHub can't load the site itself: Cloudflare's Bot Fight Mode blocks its servers.) The workflow reads the repository secret `SUPABASE_PUBLISHABLE_KEY`, the same value as `PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env`.
 
-**Who visits?** `https://clipbench.bullorbear.in/admin/visitors`, signed in with `CLOUD_ADMIN_TOKEN` from `.env` at `/admin/spend`. Anonymous daily totals only.
+**Who visits?** `https://clipbench.bullorbear.in/admin/visitors`, signed in with `CLOUD_ADMIN_TOKEN` from `.env` at `/admin/spend`. Anonymous daily totals only. For a post or an ad, make its link there (`/start?c=reel-1`): the page then shows that link's visits, sign-ups and payments. `?c=` and `?utm_campaign=` work on every page.
 
 Connect with `ssh -i ~/.ssh/clipbench-oracle.key ubuntu@SERVER_IP`, then `cd clipbench`.
 

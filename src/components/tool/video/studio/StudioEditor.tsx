@@ -109,6 +109,7 @@ import { AudioExportBox, FinalRenderBox, PropertiesPanel } from "./StudioPanels"
 import { Drawer, FLAT_PANELS, Kbd, Modal, RailButton, Splitter, Tabs, ToastStack, type InspectorTab, type Toast } from "./StudioChrome";
 import { ColorPanel, HistoryPanel, LayersPanel } from "./DockPanels";
 import { AudioMeters } from "./Monitors";
+import SendToLaptop from "../../../site/SendToLaptop";
 import { CommandSearch, ContextMenu, MenuBar } from "./MenuBar";
 import { flattenMenus, keyLabel, matchesKeys, type Menu } from "./commands";
 import { buildMenus, CANVAS_MENU, CLIP_MENU, DEFAULT_LAYOUT, nearestCut, pickCommands, toolCommands, TOOLS, WORKSPACES, type DockTab, type InOut, type StudioLayout } from "./studio-menus";
@@ -2564,9 +2565,12 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
         <div className="absolute inset-0 z-[60] flex flex-col items-center justify-center gap-4 bg-(--color-bg) p-8 text-center md:hidden">
           <Monitor className="h-10 w-10 text-primary-400" />
           <h2 className="text-h3 font-semibold">Clipbench Studio is built for bigger screens</h2>
-          <p className="max-w-sm text-body-sm text-(--color-text-muted)">Open it on a laptop or desktop for the full timeline editor. On this device, our single-purpose tools work great.</p>
-          <a href="/tools" className="rounded-lg bg-primary-600 px-4 py-2 text-body-sm font-semibold text-white">
-            Browse quick tools
+          <p className="max-w-sm text-body-sm text-(--color-text-muted)">Send yourself the link and open it on a computer. For a small job, use a quick tool right here.</p>
+          <div className="w-full max-w-xs">
+            <SendToLaptop />
+          </div>
+          <a href="/start#tools" className="py-2 text-body-sm font-semibold underline">
+            Use a quick tool
           </a>
           <button type="button" onClick={() => setSmallScreenOk(true)} className="text-caption text-(--color-text-muted) underline">
             Continue anyway

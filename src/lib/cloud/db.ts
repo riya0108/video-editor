@@ -316,7 +316,7 @@ export async function saveVisits(counts: { kind: string; name: string; n: number
 export interface VisitStats {
   today: string;
   days: { day: string; visits: number; pages: number; exports: number }[];
-  totals: { kind: "page" | "source" | "device" | "tool" | "export"; name: string; n: number }[];
+  totals: { kind: "page" | "source" | "device" | "tool" | "export" | "campaign" | "signup" | "paid"; name: string; n: number }[];
 }
 
 export async function visitStats(days: number, db?: pg.Pool): Promise<VisitStats> {

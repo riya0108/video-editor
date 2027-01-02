@@ -31,6 +31,21 @@ const top = Math.max(1, ...days.map((d) => Number(d.visits)));
 const nice = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 const num = (n: number) => Number(n).toLocaleString("en-IN");
 const list = (kind: string, name = (s: string) => s) => (data?.totals ?? []).filter((t) => t.kind === kind).slice(0, 15).map((t) => ({ name: name(t.name), n: Number(t.n) }));
+/** One row per campaign link: what its visitors did. */
+const campaigns = new Map<string, { visits: number; computers: number; signups: number; paid: number }>();
+for (const t of data?.totals ?? []) {
+  if (t.kind !== "campaign" && t.kind !== "signup" && t.kind !== "paid") continue;
+  const [device, name] = t.name.split("/");
+  const row = campaigns.get(name) ?? { visits: 0, computers: 0, signups: 0, paid: 0 };
+  campaigns.set(name, row);
+  const n = Number(t.n);
+  if (t.kind === "campaign") {
+    row.visits += n;
+    if (device === "computer") row.computers += n;
+  } else row[t.kind === "signup" ? "signups" : "paid"] += n;
+}
+const campaignRows = [...campaigns].sort((a, b) => Number(a[0] === "none") - Number(b[0] === "none") || b[1].signups - a[1].signups || b[1].visits - a[1].visits).slice(0, 50);
+const campaignLabel = (s: string) => (s === "none" ? "No campaign link" : s === "other" ? "Other names" : s);
 const lists = [
   { title: "Where visits came from", rows: list("source", (s) => (s === "direct" ? "Typed the address, or unknown" : s === "other" ? "Other sites" : s)) },
   { title: "Most opened pages", rows: list("page", (s) => (s === "/" ? "Home page" : s)) },
@@ -66,6 +81,24 @@ const lists = [
           </div>
           <p class="mt-1 flex justify-between text-caption text-(--color-text-muted)"><span>{nice(days[0].day)}</span><span>Today</span></p>
         </section>
+        <section>
+          <h2 class="text-h3 font-semibold">Posts and ads</h2>
+          <form id="make-link" class="mt-3 flex flex-wrap items-end gap-3">
+            <label class="text-body-sm">Name this post or ad<input id="link-name" maxlength="40" placeholder="reel-1" autocomplete="off" class="mt-1 block h-11 w-56 rounded-md border border-(--color-border-strong) bg-(--color-bg) px-3 text-body" /></label>
+            <button class="btn min-h-11 px-4">Copy its link</button>
+            <output id="link-out" class="w-full break-all text-body-sm select-all"></output>
+          </form>
+          <div class="mt-4 overflow-x-auto">
+            <table class="w-full min-w-md text-left text-body-sm">
+              <thead class="text-(--color-text-muted)"><tr><th class="py-1.5 pr-4 font-medium">Name</th>{["Visits", "On a computer", "Sign-ups", "Payments"].map((h) => <th class="py-1.5 pl-4 text-right font-medium">{h}</th>)}</tr></thead>
+              <tbody class="divide-y divide-(--color-border)">
+                {campaignRows.map(([name, r]) => <tr><td class="break-all py-1.5 pr-4">{campaignLabel(name)}</td>{[r.visits, r.computers, r.signups, r.paid].map((n) => <td class="py-1.5 pl-4 text-right tabular-nums">{num(n)}</td>)}</tr>)}
+              </tbody>
+            </table>
+            {campaignRows.length === 0 && <p class="mt-3 text-body-sm text-(--color-text-muted)">Nothing yet.</p>}
+          </div>
+          <p class="mt-2 text-caption text-(--color-text-muted)">Sign-ups and payments count towards the last link someone followed on the same browser, up to 30 days earlier.</p>
+        </section>
         <div class="grid gap-8 sm:grid-cols-2">
           {lists.map((l) => (
             <section>
@@ -85,3 +118,22 @@ const lists = [
     )}
   </div>
 </Layout>
+
+<script>
+  import { campaignName } from "../../lib/site/campaign";
+  import { SITE } from "../../lib/site/public-pages";
+  document.getElementById("make-link")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const out = document.getElementById("link-out")!;
+    const name = campaignName((document.getElementById("link-name") as HTMLInputElement).value);
+    if (!name) return void (out.textContent = "Type a name first, such as reel-1.");
+    const link = `${SITE}/start?c=${name}`;
+    out.textContent = link;
+    try {
+      await navigator.clipboard.writeText(link);
+      out.textContent = `Copied: ${link}`;
+    } catch {
+      /* it can still be copied by hand */
+    }
+  });
+</script>
