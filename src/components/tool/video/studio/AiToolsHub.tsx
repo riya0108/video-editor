@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowUpRight, Blend, Captions, ChevronRight, Clapperboard, Crop, Eraser, Film, Focus, Image as ImageIcon, Languages, Loader2, Mic, MonitorPlay, PenLine, ScanFace, Scissors, Search, Star, TextCursorInput, Users, UserX, VolumeX, Wand2, AudioLines, MessageCircleOff } from "lucide-react";
+import { ArrowLeft, Blend, Captions, Clapperboard, Crop, Eraser, Film, Focus, Image as ImageIcon, Languages, Loader2, Mic, MonitorPlay, PenLine, ScanFace, Scissors, Search, Star, TextCursorInput, Users, UserX, VolumeX, Wand2, AudioLines, MessageCircleOff } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { AI_TOOL_GROUPS, AI_TOOLS, searchAiTools, type AiTool, type AiToolId } from "./ai-tools-catalog";
 import { BLUE_HUE, GREEN_HUE } from "../../../../lib/effects/green-screen";
 import { formatEta, type BackgroundRemovalState } from "../composition/MasksPanel";
 import { useCloud } from "./CloudAccount";
+import { AI_TOOL_SHOW } from "../../../../lib/site/showcase";
+import ShowClip from "../../../site/ShowClip";
 
 /**
  * AI TOOLS PANEL: a home page that lists every tool by what it does for you, and one page per tool with its steps,
@@ -25,16 +27,16 @@ export const sideBtn = "flex items-center justify-center gap-1.5 rounded-lg bord
 function ToolCard({ tool, onOpen, busy }: { tool: AiTool; onOpen: () => void; busy: boolean }) {
   const Icon = ICON[tool.id];
   return (
-    <button type="button" onClick={onOpen} data-ai-tool={tool.id} className="group flex w-full items-start gap-3 rounded-xl border border-(--color-border) p-3 text-left hover:border-primary-400 hover:bg-(--color-bg-subtle)">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary-500/15 text-primary-500">{busy ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : <Icon className="h-[18px] w-[18px]" strokeWidth={1.7} />}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-body-sm leading-5 font-semibold">{tool.name}</span>
-        <span className="mt-0.5 block text-caption leading-[1.45] text-(--color-text-muted)">{tool.text}</span>
-        {(tool.panel || tool.credits || busy) && (
-          <span className="mt-1.5 block text-[11px] text-(--color-text-faint)">{[busy && "Working now", tool.credits && "Uses credits", tool.panel && `Opens ${tool.panel.label}`].filter(Boolean).join(" · ")}</span>
-        )}
+    <button type="button" onClick={onOpen} data-ai-tool={tool.id} className="group flex w-full flex-col text-left">
+      <span className="relative block w-full overflow-hidden rounded-lg ring-primary-400 group-hover:ring-2 group-focus-visible:ring-2">
+        <ShowClip show={AI_TOOL_SHOW[tool.id]} play="hover" />
+        <span className="absolute top-2 left-2 grid h-7 w-7 place-items-center rounded-md bg-black/60 text-white">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" strokeWidth={1.8} />}</span>
       </span>
-      {tool.panel ? <ArrowUpRight className="mt-1 h-4 w-4 shrink-0 text-(--color-text-faint)" /> : <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-(--color-text-faint)" />}
+      <span className="mt-2 block text-body-sm leading-5 font-semibold">{tool.name}</span>
+      <span className="mt-0.5 block text-caption leading-[1.45] text-(--color-text-muted)">{tool.text}</span>
+      {(tool.panel || tool.credits || busy) && (
+        <span className="mt-1 block text-[11px] text-(--color-text-faint)">{[busy && "Working now", tool.credits && "Uses credits", tool.panel && `Opens ${tool.panel.label}`].filter(Boolean).join(" · ")}</span>
+      )}
     </button>
   );
 }
@@ -69,16 +71,13 @@ export default function AiToolsHub({ tool, onOpen, onHome, clip, choices, onPick
 
   if (tool) {
     const ready = !tool.needs || !!clip;
-    const Icon = ICON[tool.id];
     return (
       <div ref={top} className="flex flex-col gap-4 px-2" data-testid="ai-tool-page" data-tool={tool.id}>
         <button type="button" onClick={onHome} className="flex items-center gap-1.5 self-start rounded-md py-1 pr-2 text-caption text-(--color-text-muted) hover:text-(--color-text)">
           <ArrowLeft className="h-4 w-4" /> All AI tools
         </button>
         <header className="flex items-start gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary-500/15 text-primary-500">
-            <Icon className="h-5 w-5" strokeWidth={1.7} />
-          </span>
+          <ShowClip show={AI_TOOL_SHOW[tool.id]} className="w-28 shrink-0 rounded-lg" />
           <span>
             <h3 className="text-body font-semibold tracking-tight">{tool.name}</h3>
             <p className="text-caption text-(--color-text-muted)">{tool.text}</p>
@@ -125,6 +124,7 @@ export default function AiToolsHub({ tool, onOpen, onHome, clip, choices, onPick
   }
 
   const found = query.trim() ? searchAiTools(query).filter(offered) : null;
+  const cards = "grid grid-cols-2 gap-x-3 gap-y-5";
   const card = (t: AiTool) => <ToolCard key={t.id} tool={t} onOpen={() => onOpen(t.id)} busy={working.has(t.id)} />;
   return (
     <div ref={top} className="flex flex-col gap-5 px-2" data-testid="ai-tools-home">
@@ -134,7 +134,7 @@ export default function AiToolsHub({ tool, onOpen, onHome, clip, choices, onPick
       </div>
       {found ? (
         found.length ? (
-          <div className="flex flex-col gap-2">{found.map(card)}</div>
+          <div className={cards}>{found.map(card)}</div>
         ) : (
           <p className="text-caption text-(--color-text-muted)">No tool matches “{query.trim()}”. Try words like background, noise, captions or shorts.</p>
         )
@@ -142,11 +142,11 @@ export default function AiToolsHub({ tool, onOpen, onHome, clip, choices, onPick
         AI_TOOL_GROUPS.map((g) => (
           <section key={g.title} className="flex flex-col gap-2">
             <h3 className="text-caption font-semibold text-(--color-text-muted)">{g.title}</h3>
-            {g.tools.filter(offered).map(card)}
+            <div className={cards}>{g.tools.filter(offered).map(card)}</div>
           </section>
         ))
       )}
-      <p className="text-[11px] text-(--color-text-faint)">Tools without “Uses credits” are free and run on your own computer.</p>
+      <p className="text-[11px] text-(--color-text-faint)">Tools without “Uses credits” are free and run on your own computer. The sample clips were made with AI.</p>
     </div>
   );
 }

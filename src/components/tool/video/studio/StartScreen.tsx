@@ -4,7 +4,12 @@ import type { ProjectMeta } from "../../../../lib/project/storage";
 import type { Recoverable } from "../../../../lib/project/recovery";
 import { dragHasFiles, filesFromDataTransfer } from "../../../../lib/composition/media-import";
 import { ASPECTS, AspectGlyph } from "./LibraryDrawers";
-import { CloudAccountButton } from "./CloudAccount";
+import { CloudAccountButton, useCloud } from "./CloudAccount";
+import { AI_TOOLS, type AiToolId } from "./ai-tools-catalog";
+import { CAPTION_PRESETS } from "../../../../lib/captions/caption-model";
+import { AI_TOOL_SHOW, FEATURED_STYLES, FEATURED_TOOLS } from "../../../../lib/site/showcase";
+import ShowClip from "../../../site/ShowClip";
+import StyleClip from "../../../site/StyleClip";
 
 /**
  * START SCREEN — the editor's front door: pick a canvas, start from footage (the canvas then matches the first
@@ -29,6 +34,8 @@ export default function StartScreen({
   onOpenRecent,
   onRecover,
   onDemo,
+  onTool,
+  onStyle,
   onClose,
 }: {
   recent: ProjectMeta[];
@@ -39,10 +46,37 @@ export default function StartScreen({
   onOpenRecent: (meta: ProjectMeta) => void;
   onRecover: (r: Recoverable) => void;
   onDemo: () => void;
+  /** Opens the editor on an AI tool. */
+  onTool: (id: AiToolId) => void;
+  /** Opens the editor on the captions, with this style picked. */
+  onStyle: (presetId: string) => void;
   onClose: () => void;
 }) {
   const [over, setOver] = useState(false);
+  const cloud = useCloud();
+  const tools = FEATURED_TOOLS.map((id) => AI_TOOLS.find((t) => t.id === id)!).filter((t) => !t.credits || cloud?.me?.configured);
   const shown = recent.filter((m) => m.headRevision > 0).slice(0, 6);
+  const recentList = (
+    <section aria-label="Recent projects">
+      <h2 className="studio-heading !text-[13px]">Recent projects</h2>
+      {shown.length === 0 ? (
+        <p className="border-t border-(--color-border) pt-3 text-[13px] text-(--color-text-muted)">Projects you work on show up here. They're saved in this browser as you edit.</p>
+      ) : (
+        <ul className="border-t border-(--color-border)" data-testid="start-recent">
+          {shown.map((m) => (
+            <li key={m.id} className="border-b border-(--color-border)">
+              <button type="button" onClick={() => onOpenRecent(m)} className="flex w-full items-center gap-3 px-2 py-2.5 text-left text-[13px] hover:bg-(--studio-hover)">
+                <Clapperboard className="h-4 w-4 shrink-0 text-(--color-text-faint)" />
+                <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
+                {m.fileName && <span className="hidden truncate text-(--color-text-muted) sm:block">{m.fileName}</span>}
+                <span className="shrink-0 text-(--color-text-muted)">{ago(m.updatedAt)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
   return (
     <div
       className="studio-scroll absolute inset-0 z-50 overflow-y-auto bg-(--studio-lane)"
@@ -131,6 +165,37 @@ export default function StartScreen({
             />
           </label>
 
+          {shown.length > 0 && recentList}
+
+          <section aria-label="What do you want to do?">
+            <h2 className="studio-heading !text-[13px]">What do you want to do?</h2>
+            <ul className="start-row">
+              {tools.map((t) => (
+                <li key={t.id}>
+                  <button type="button" onClick={() => onTool(t.id)} className="group block w-full text-left" data-testid={`start-tool-${t.id}`}>
+                    <ShowClip show={AI_TOOL_SHOW[t.id]} className="rounded-md ring-primary-400 group-hover:ring-2" />
+                    <span className="mt-2 block text-[13px] leading-snug font-medium">{t.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section aria-label="Caption styles">
+            <h2 className="studio-heading !text-[13px]">Caption styles</h2>
+            <ul className="start-row">
+              {FEATURED_STYLES.map((id) => CAPTION_PRESETS.find((p) => p.id === id)!).map((p) => (
+                <li key={p.id}>
+                  <button type="button" onClick={() => onStyle(p.id)} className="group block w-full text-left" data-testid={`start-style-${p.id}`}>
+                    <span className="block overflow-hidden rounded-md ring-primary-400 group-hover:ring-2"><StyleClip preset={p} /></span>
+                    <span className="mt-2 block text-[13px] font-medium">{p.label}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-[12px] text-(--color-text-muted)">The people and places in these clips were made with AI.</p>
+          </section>
+
           <section aria-label="Start with a blank canvas">
             <h2 className="studio-heading !text-[13px]">Or pick a canvas</h2>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -149,25 +214,7 @@ export default function StartScreen({
             </div>
           </section>
 
-          <section aria-label="Recent projects">
-            <h2 className="studio-heading !text-[13px]">Recent projects</h2>
-            {shown.length === 0 ? (
-              <p className="border-t border-(--color-border) pt-3 text-[13px] text-(--color-text-muted)">Projects you work on show up here. They're saved in this browser as you edit.</p>
-            ) : (
-              <ul className="border-t border-(--color-border)" data-testid="start-recent">
-                {shown.map((m) => (
-                  <li key={m.id} className="border-b border-(--color-border)">
-                    <button type="button" onClick={() => onOpenRecent(m)} className="flex w-full items-center gap-3 px-2 py-2.5 text-left text-[13px] hover:bg-(--studio-hover)">
-                      <Clapperboard className="h-4 w-4 shrink-0 text-(--color-text-faint)" />
-                      <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
-                      {m.fileName && <span className="hidden truncate text-(--color-text-muted) sm:block">{m.fileName}</span>}
-                      <span className="shrink-0 text-(--color-text-muted)">{ago(m.updatedAt)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          {shown.length === 0 && recentList}
         </div>
       </div>
     </div>

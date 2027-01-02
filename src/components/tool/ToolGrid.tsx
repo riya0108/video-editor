@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
+import ShowClip from "../site/ShowClip";
+import { QUICK_TOOL_SHOW } from "../../lib/site/showcase";
 import { getIcon } from "../../lib/icon-map";
 import {
   categoryMeta,
@@ -95,19 +97,15 @@ export default function ToolGrid({
             return (
               <section key={c} aria-label={categoryMeta[c].label}>
                 <h2 className="mb-3 text-body font-semibold">{categoryMeta[c].label}</h2>
-                <ul className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-(--color-border) bg-(--color-border) sm:grid-cols-2 lg:grid-cols-3">
+                <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-6 lg:gap-x-5">
                   {list.map((tool) => (
                     <ToolCard key={tool.slug} tool={tool} />
                   ))}
-                  {/* Fills the last row so the hairline grid has no dark hole. */}
-                  {Array.from({ length: (3 - (list.length % 3)) % 3 }, (_, i) => (
-                    <li key={i} aria-hidden="true" className="hidden bg-(--color-surface) lg:block" />
-                  ))}
-                  {list.length % 2 === 1 && <li aria-hidden="true" className="hidden bg-(--color-surface) sm:max-lg:block" />}
                 </ul>
               </section>
             );
           })}
+          <p className="text-caption text-(--color-text-muted)">The people and places in these clips were made with AI.</p>
         </div>
       )}
     </div>
@@ -117,16 +115,19 @@ export default function ToolGrid({
 function ToolCard({ tool }: { tool: ToolDefinition }) {
   const Icon = getIcon(tool.icon);
   return (
-    <li className="bg-(--color-surface)">
-      <a href={getToolPath(tool)} className="group flex h-full items-start gap-3.5 p-4 transition-colors hover:bg-(--color-bg-subtle) focus-visible:relative focus-visible:z-10">
-        <Icon size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-(--color-text-muted) group-hover:text-primary-500" />
-        <span className="min-w-0">
-          <span className="block text-body-sm font-semibold">
-            {tool.name}
-            {tool.status === "soon" && <span className="ml-2 font-normal text-(--color-text-muted)">Coming soon</span>}
+    <li>
+      <a href={getToolPath(tool)} className="group block">
+        <span className="relative block overflow-hidden rounded-xl">
+          <ShowClip show={QUICK_TOOL_SHOW[tool.slug]} play="hover" />
+          <span className="absolute top-2.5 left-2.5 grid h-8 w-8 place-items-center rounded-lg bg-black/60 text-white">
+            <Icon size={17} strokeWidth={1.8} />
           </span>
-          <span className="mt-0.5 block text-body-sm text-(--color-text-muted)">{tool.description}</span>
         </span>
+        <span className="mt-3 block text-body-sm font-semibold group-hover:underline">
+          {tool.name}
+          {tool.status === "soon" && <span className="ml-2 font-normal text-(--color-text-muted)">Coming soon</span>}
+        </span>
+        <span className="mt-0.5 block text-body-sm text-(--color-text-muted)">{tool.description}</span>
       </a>
     </li>
   );

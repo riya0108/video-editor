@@ -67,6 +67,7 @@ import type { MaskPatch } from "../../../../lib/masks/model";
 import AIPanel from "../composition/AIPanel";
 import { clearGreenScreen, detectScreenHue, greenScreenOf, setGreenScreen } from "../../../../lib/effects/green-screen";
 import AiToolsHub, { aiToolById, BackgroundTool } from "./AiToolsHub";
+import { CAPTION_PRESETS } from "../../../../lib/captions/caption-model";
 import { AI_TOOLS, type AiTool, type AiToolId } from "./ai-tools-catalog";
 import VideoExportPanel from "../composition/VideoExportPanel";
 import type { RenderDeps } from "../../../../lib/render/job";
@@ -137,7 +138,12 @@ import { AudioToolsSection, BackgroundSwapSection, ClipsPanel, GifExportBox, Tra
  */
 
 const FPS = 30;
-const DEMO_VIDEO_URL = "/videos/hero-phone-demo.mp4";
+/** The sample project's footage (made with AI). */
+const DEMO_CLIPS = [
+  { id: "demo-market", url: "/videos/sample/market.mp4", name: "Night market.mp4" },
+  { id: "demo-kitchen", url: "/videos/sample/kitchen.mp4", name: "Kitchen.mp4" },
+  { id: "demo-noodles", url: "/videos/sample/noodles.mp4", name: "Noodles.mp4" },
+];
 
 type RailId = "media" | "stock" | "text" | "elements" | "captions" | "transcript" | "audio" | "transitions" | "ai" | "brand";
 const RAIL: { id: RailId; label: string; icon: typeof ImagePlus; title: string; subtitle: string }[] = [
@@ -190,11 +196,15 @@ function canvasFor(width: number, height: number, maxSide: number): { width: num
 
 /** The sample project: a small finished edit (cuts, a transition, a grade, titles) to look around in. */
 async function buildDemoEngine(provider: MediaFrameProvider, audioStore: AudioSourceStore | null, registry: AssetRegistry): Promise<TimelineEngine> {
-  const { info, durationSec } = await provider.addVideo("demo-video", DEMO_VIDEO_URL, FPS);
-  // The video's own soundtrack (decoded in the background; a video without one is simply silent).
-  void audioStore?.add("demo-video", DEMO_VIDEO_URL, "Interview.mp4", { video: true });
-  registry.setUrl("demo-video", "video", "Interview.mp4", DEMO_VIDEO_URL, { width: info.width, height: info.height, durationSec, fps: FPS });
-  const total = Math.max(1, secondsToFrames(durationSec, FPS, "floor"));
+  const clips = await Promise.all(
+    DEMO_CLIPS.map(async ({ id, url, name }) => {
+      const { info, durationSec } = await provider.addVideo(id, url, FPS);
+      // The video's own sound is decoded in the background.
+      void audioStore?.add(id, url, name, { video: true });
+      registry.setUrl(id, "video", name, url, { width: info.width, height: info.height, durationSec, fps: FPS });
+      return { source: { sourceId: id, sourceDurationFrames: Math.max(1, secondsToFrames(durationSec, FPS, "floor")), label: name } };
+    }),
+  );
   const engine = new TimelineEngine(FPS, { width: 1920, height: 1080, background: "#0b0d10" });
   const must = <T extends object>(r: EditResult<T>) => {
     if (!r.ok) throw r.error;
@@ -206,21 +216,27 @@ async function buildDemoEngine(provider: MediaFrameProvider, audioStore: AudioSo
   const accent = must(engine.addTrack("graphic", "Accent line")).track;
   const main = must(engine.addTrack("video", "Main video")).track;
   const back = must(engine.addTrack("overlay", "Blurred backdrop")).track;
-  const source = { sourceId: "demo-video", sourceDurationFrames: total, label: "Interview.mp4" };
 
-  const backdrop = must(engine.insertClip(back.id, { kind: "overlay", source: { ...source, label: "Backdrop" }, sourceInFrame: 0, sourceOutFrame: total }, 0, { fit: "cover" })).clip;
-  must(engine.addEffect(backdrop.id, "blur", { radius: 70 }));
-  must(engine.addEffect(backdrop.id, "brightness", { amount: -0.3 }));
-  // Same video as the main layer: its copy of the sound is off so the voice isn't doubled.
-  must(engine.setClipAudio(backdrop.id, { muted: true }));
-
-  const clip = must(engine.insertClip(main.id, { kind: "video", source, sourceInFrame: 0, sourceOutFrame: total }, 0, { transform: { x: 1390 } })).clip;
-  must(engine.setClipAudio(clip.id, { role: "original" }));
-  engine.transact((tl) => applyLook(tl, clip.id, "cinema"));
-  if (total > 3 * FPS) {
-    const first = must(engine.splitClip(clip.id, Math.round(total * 0.38)));
-    must(engine.splitClip(first.right.id, Math.round(total * 0.7)));
-    must(engine.addTransition({ fromClipId: first.left.id, toClipId: first.right.id, type: "cross-dissolve" }));
+  // Every clip gives up a few frames at each end, which the transitions between them use.
+  const trim = Math.round(FPS * 0.35);
+  let total = 0;
+  let previous: { main: string; back: string } | null = null;
+  for (const { source } of clips) {
+    const range = { sourceInFrame: trim, sourceOutFrame: source.sourceDurationFrames - trim };
+    const backdrop = must(engine.insertClip(back.id, { kind: "overlay", source: { ...source, label: "Backdrop" }, ...range }, total, { fit: "cover" })).clip;
+    must(engine.addEffect(backdrop.id, "blur", { radius: 70 }));
+    must(engine.addEffect(backdrop.id, "brightness", { amount: -0.3 }));
+    // Same video as the main layer: its copy of the sound is off so it isn't doubled.
+    must(engine.setClipAudio(backdrop.id, { muted: true }));
+    const clip = must(engine.insertClip(main.id, { kind: "video", source, ...range }, total, { transform: { x: 1390 } })).clip;
+    must(engine.setClipAudio(clip.id, { role: "original" }));
+    engine.transact((tl) => applyLook(tl, clip.id, "cinema"));
+    if (previous) {
+      must(engine.addTransition({ fromClipId: previous.main, toClipId: clip.id, type: "cross-dissolve" }));
+      must(engine.addTransition({ fromClipId: previous.back, toClipId: backdrop.id, type: "cross-dissolve" }));
+    }
+    previous = { main: clip.id, back: backdrop.id };
+    total += range.sourceOutFrame - range.sourceInFrame;
   }
 
   const inFrame = Math.round(FPS * 0.5);
@@ -229,7 +245,7 @@ async function buildDemoEngine(provider: MediaFrameProvider, audioStore: AudioSo
       transform: { x: 220, y: 350 },
     }),
   );
-  must(engine.insertClip(title.id, { kind: "text", text: "Tell it\nyour way", textStyle: normalizeTextStyle({ fontSize: 150, textAlign: "left", sizing: "box", boxWidth: 860 }), durationFrames: total - inFrame }, inFrame, { transform: { x: 590, y: 545 } }));
+  must(engine.insertClip(title.id, { kind: "text", text: "Midnight\nnoodles", textStyle: normalizeTextStyle({ fontSize: 150, textAlign: "left", sizing: "box", boxWidth: 860 }), durationFrames: total - inFrame }, inFrame, { transform: { x: 590, y: 545 } }));
   must(
     engine.insertClip(sub.id, { kind: "text", text: "A sample project. Move things, cut them, change the colors.", textStyle: normalizeTextStyle({ fontSize: 40, textAlign: "left", sizing: "box", boxWidth: 860 }), durationFrames: total - inFrame * 2 }, inFrame * 2, {
       transform: { x: 590, y: 800 },
@@ -286,8 +302,13 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   const captionCutAbort = useRef<AbortController | null>(null);
 
   // --- shell state (never in the project) ---
-  const [showStart, setShowStart] = useState(!demo);
-  const [panel, setPanel] = useState<RailId | null>("media");
+  // A link can open the editor on an AI tool (?tool=shorts) or a caption style (?style=comic).
+  const [link] = useState(() => {
+    const q = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+    return { tool: AI_TOOLS.find((t) => t.id === q.get("tool")) ?? null, style: CAPTION_PRESETS.find((p) => p.id === q.get("style"))?.id ?? null };
+  });
+  const [showStart, setShowStart] = useState(!demo && !link.tool && !link.style);
+  const [panel, setPanel] = useState<RailId | null>(link.style ? "captions" : link.tool ? ((link.tool.panel?.id as RailId | undefined) ?? "ai") : "media");
   const [inspectorTab, setInspectorTab] = useState("edit");
   const [exportOpen, setExportOpen] = useState(false);
   const [exportTab, setExportTab] = useState("video");
@@ -319,8 +340,8 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   /** The motion preset last picked per clip and slot (keyframes don't record a preset name) — chip highlighting only. */
   const [motionPicks, setMotionPicks] = useState<Record<string, Partial<Record<MotionSlot, string>>>>({});
   /** A caption template picked before any captions exist: applied to the first caption track created. */
-  const pendingCaptionPresetRef = useRef<string | null>(null);
-  const [pendingCaptionPreset, setPendingCaptionPreset] = useState<string | null>(null);
+  const pendingCaptionPresetRef = useRef<string | null>(link.style);
+  const [pendingCaptionPreset, setPendingCaptionPreset] = useState<string | null>(link.style);
   // --- Phase 3 tools ---
   /** Word transcripts per SOURCE (source seconds) — the timeline transcript is derived from these. */
   const [transcripts, setTranscripts] = useState<ReadonlyMap<string, SourceWord[]>>(new Map());
@@ -329,8 +350,8 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   transcriptsRef.current = Object.fromEntries(transcripts);
   const [transcriptBusy, setTranscriptBusy] = useState<Busy | null>(null);
   /** The AI tool whose page is open; null = the list of tools. */
-  const [aiTool, setAiTool] = useState<AiToolId | null>(null);
-  const [transcriptTab, setTranscriptTab] = useState<"words" | "clips" | "script">("words");
+  const [aiTool, setAiTool] = useState<AiToolId | null>(link.tool && !link.tool.panel ? link.tool.id : null);
+  const [transcriptTab, setTranscriptTab] = useState<"words" | "clips" | "script">(link.tool?.id === "shorts" ? "clips" : "words");
   /** The project's script. A ref, so typing doesn't redraw the editor; the key remounts its text box when it changes from outside. */
   const scriptRef = useRef("");
   const [scriptKey, setScriptKey] = useState(0);
@@ -2553,6 +2574,15 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
           onOpenRecent={(m) => fileActionsRef.current?.openRecent(m)}
           onRecover={(r) => fileActionsRef.current?.recover(r)}
           onDemo={() => void loadDemo()}
+          onTool={(id) => {
+            setShowStart(false);
+            openAiTool(id);
+          }}
+          onStyle={(id) => {
+            setShowStart(false);
+            setPanel("captions");
+            pickCaptionTemplate(id);
+          }}
           onClose={() => setShowStart(false)}
         />
       )}
