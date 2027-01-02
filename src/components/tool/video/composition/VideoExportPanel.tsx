@@ -6,6 +6,7 @@ import type { RenderDeps, RenderProgress } from "../../../../lib/render/job";
 import { checkExportProfile, describeProfile, normalizeProfile, QUALITY_LABEL, resolvedVideoBitrate, type ExportProfile, type QualityLevel } from "../../../../lib/export/profile";
 import { defaultPresetId, EXPORT_PRESETS, presetById, presetProfile, type PresetId } from "../../../../lib/export/presets";
 import type { ExportSettingsState } from "../../../../lib/project/document";
+import { countExport } from "../../../../lib/site/count";
 import { exportFileName, ExportQueue, isTerminal, type ExportJob, type ExportJobStatus } from "../../../../lib/export/queue";
 
 /**
@@ -50,7 +51,9 @@ export default function VideoExportPanel({
     () =>
       new ExportQueue(async (tl, settings, opts) => {
         const { renderTimeline } = await import("../../../../lib/render/job");
-        return renderTimeline(tl, settings, depsRef.current, opts);
+        const outcome = await renderTimeline(tl, settings, depsRef.current, opts);
+        if (outcome.report.ok && !opts.signal.aborted) countExport();
+        return outcome;
       }),
     [],
   );

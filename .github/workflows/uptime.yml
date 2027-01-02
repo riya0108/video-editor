@@ -1,0 +1,56 @@
+# OUTAGE ALERTS. Checks the live site on a schedule and keeps one GitHub issue open while it's down; GitHub emails the
+# repository's owner when the issue opens and closes. Free for a public repository. Scheduled runs are often late, and
+# GitHub turns them off after 60 days without any change to the repository (it emails first).
+name: Is the site up?
+
+on:
+  schedule:
+    - cron: "7-59/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      address:
+        description: Address to check instead (to test the alert)
+        required: false
+
+permissions:
+  issues: write
+
+concurrency: uptime
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check the site and alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          SITE: ${{ inputs.address || 'https://clipbench.bullorbear.in' }}
+          TITLE: The Clipbench site is down
+        run: |
+          check() { # address, text the answer must contain
+            body=$(curl -sS -L -m 20 -w '\n%{http_code}' "$1" 2>&1) || { problem="$1 didn't answer"; return 1; }
+            code=${body##*$'\n'}
+            [ "$code" = 200 ] || { problem="$1 answered with error $code"; return 1; }
+            case "$body" in *"$2"*) ;; *) problem="$1 answered, but not with the right page"; return 1 ;; esac
+          }
+          all() {
+            check "$SITE/api/health" ok && check "$SITE/tools/video/video-editor" Clipbench && check "$SITE/api/health?database=1" ok
+          }
+          up=no
+          for try in 1 2 3 4; do # a short restart or a network hiccup isn't an outage
+            if all; then up=yes; break; fi
+            echo "Try $try: $problem"
+            [ "$try" = 4 ] || sleep 45
+          done
+          open=$(gh issue list --state open --author app/github-actions --limit 50 --json number,title --jq "map(select(.title == env.TITLE)) | .[0].number // empty")
+          if [ "$up" = yes ]; then
+            echo "The site is up."
+            [ -z "$open" ] || gh issue close "$open" --comment "@$OWNER The site is working again."
+          elif [ -z "$open" ]; then
+            gh issue create --title "$TITLE" --assignee "$OWNER" --body "@$OWNER $problem. It failed four checks in a row, about 45 seconds apart. This issue closes by itself when the site works again. What to check is in DEPLOY.md, under \"Looking after it\"."
+          else
+            echo "Still down, already reported in issue $open."
+          fi

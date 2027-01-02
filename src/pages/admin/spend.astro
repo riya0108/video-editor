@@ -71,7 +71,10 @@ const pct = cap > 0 ? Math.min(100, (committed / cap) * 100) : 0;
     <div class="flex items-center justify-between gap-4">
       <h1 class="text-h2 font-semibold tracking-tight">Cloud AI spend</h1>
       {authed && (
-        <form method="post"><input type="hidden" name="action" value="logout" /><button class="text-body-sm text-(--color-text-muted) underline">Sign out</button></form>
+        <div class="flex items-center gap-4 text-body-sm">
+          <a href="/admin/visitors" class="underline">Visitors</a>
+          <form method="post"><input type="hidden" name="action" value="logout" /><button class="text-(--color-text-muted) underline">Sign out</button></form>
+        </div>
       )}
     </div>
     {message && <p class="mt-4 rounded-lg bg-success-500/10 px-3 py-2 text-body-sm" role="status">{message}</p>}
