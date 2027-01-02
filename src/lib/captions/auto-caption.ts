@@ -28,7 +28,7 @@ interface RawChunk {
 
 // Short-form caption pacing: a handful of words on screen at a time, cutting
 // over quickly, rather than long broadcast-style lines that sit for seconds —
-// matches the fast-changing creator caption styles (Hormozi/MrBeast-style)
+// matches the fast-changing creator caption styles (Bold Punch, Big Yellow)
 // this app's presets are built around.
 const MAX_CUE_CHARS = 24;
 const MAX_CUE_WORDS = 4;

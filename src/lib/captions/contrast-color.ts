@@ -1,4 +1,4 @@
-/** Picks black or white, whichever reads better on top of `hexColor` — used to keep word-box text (Hormozi/Highlighted styles) legible against any highlight color. */
+/** Picks black or white, whichever reads better on top of `hexColor` — used to keep word-box text (Bold Punch/Highlighted styles) legible against any highlight color. */
 export function contrastTextColor(hexColor: string): "#000000" | "#ffffff" {
   const hex = hexColor.replace("#", "");
   const r = parseInt(hex.slice(0, 2), 16) || 0;
