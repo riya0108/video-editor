@@ -42,10 +42,10 @@ export default function CaptionStylePreview({
         style={{ backgroundImage: `linear-gradient(rgb(0 0 0/.15),rgb(0 0 0/.35)), url(/videos/show/${clip}.webp)` }}
       >
         <div
-          className="absolute max-w-[92%] -translate-x-1/2 -translate-y-1/2 text-center"
-          style={{ left: `${style.x}%`, top: `${style.y}%` }}
+          className={`absolute inset-[7%_4%] flex justify-center text-center ${style.y > 66 ? "items-end" : style.y < 34 ? "items-start" : "items-center"}`}
         >
-          <CaptionOverlay style={style} cue={SAMPLE_CUE} currentTime={1.1} scale={0.36} />
+          {/* Late enough that every word of the sample has been said. */}
+          <CaptionOverlay style={style} cue={SAMPLE_CUE} currentTime={2.4} scale={0.36} maxWidthPx={140} />
         </div>
       </div>
       <span className="truncate border-t border-(--color-border) bg-(--color-surface) px-2 py-1.5 text-caption font-medium">
