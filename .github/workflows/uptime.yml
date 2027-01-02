@@ -1,6 +1,5 @@
 # OUTAGE ALERTS. Checks on a schedule that the live server is still reporting (src/lib/site/heartbeat.ts) and keeps one
-# GitHub issue open while it isn't; GitHub emails the
-# repository's owner when the issue opens and closes. Free for a public repository. Scheduled runs are often late, and
+# GitHub issue open while it isn't; GitHub emails the repository's owner when the issue opens and closes. Free for a public repository. Scheduled runs are often late, and
 # GitHub turns them off after 60 days without any change to the repository (it emails first).
 name: Is the site up?
 
@@ -46,12 +45,13 @@ jobs:
             echo "Try $try: $problem"
             [ "$try" = 4 ] || sleep 45
           done
-          open=$(gh issue list --state open --author app/github-actions --limit 50 --json number,title --jq "map(select(.title == env.TITLE)) | .[0].number // empty")
+          # Only this workflow's own reports: anyone can open an issue with the same title.
+          open=$(gh api "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq '.[] | select(.title == env.TITLE) | .number')
           if [ "$up" = yes ]; then
             echo "The site is up."
-            [ -z "$open" ] || gh issue close "$open" --comment "@$OWNER The site is working again."
+            for n in $open; do gh issue close "$n" --comment "@$OWNER The site is working again."; done
           elif [ -z "$open" ]; then
             gh issue create --title "$TITLE" --assignee "$OWNER" --body "@$OWNER $problem. Four checks in a row failed, about 45 seconds apart. This issue closes by itself when the site works again. What to check is in DEPLOY.md, under \"Looking after it\"."
           else
-            echo "Still down, already reported in issue $open."
+            echo "Still down, already reported in issue" $open
           fi
