@@ -95,6 +95,10 @@ node scripts/razorpay-setup.mjs
 
 ## Looking after it
 
+**Is it up?** GitHub checks the site about every 10 minutes ([uptime.yml](.github/workflows/uptime.yml); runs are often late) and opens an issue when it's down, which GitHub emails to the repository's owner. It checks that the site answers, the editor page loads and the database replies. "database unreachable" usually means Supabase paused the project: restore it in the Supabase dashboard.
+
+**Who visits?** `https://clipbench.bullorbear.in/admin/visitors`, signed in with `CLOUD_ADMIN_TOKEN` from `.env` at `/admin/spend`. Anonymous daily totals only.
+
 Connect with `ssh -i ~/.ssh/clipbench-oracle.key ubuntu@SERVER_IP`, then `cd clipbench`.
 
 - Status: `sudo docker compose ps`

@@ -307,3 +307,24 @@ export interface AdminSpend {
   by_hour_today: { hour: number; cost_usd: number; jobs: number }[];
   queue: { queued: number; running: number };
 }
+
+/** Anonymous visitor statistics: daily totals (lib/site/visits.ts). */
+export async function saveVisits(counts: { kind: string; name: string; n: number }[], db?: pg.Pool): Promise<void> {
+  await call("select cloud.count_visits($1::jsonb)", [JSON.stringify(counts)], db);
+}
+
+export interface VisitStats {
+  today: string;
+  days: { day: string; visits: number; pages: number; exports: number }[];
+  totals: { kind: "page" | "source" | "device" | "tool" | "export"; name: string; n: number }[];
+}
+
+export async function visitStats(days: number, db?: pg.Pool): Promise<VisitStats> {
+  const [r] = await call<{ visit_stats: VisitStats }>("select cloud.visit_stats($1)", [days], db);
+  return r.visit_stats;
+}
+
+/** Whether the database answers, for the outage check. */
+export async function pingCloudDb(): Promise<void> {
+  await call("select 1", []);
+}

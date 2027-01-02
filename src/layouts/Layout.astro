@@ -2,6 +2,7 @@
 import "../styles/global.css";
 import Header from "../components/site/Header.astro";
 import Footer from "../components/site/Footer.astro";
+import { cleanPath, SITE } from "../lib/site/public-pages";
 
 interface Props {
   title?: string;
@@ -10,7 +11,7 @@ interface Props {
   fullScreen?: boolean;
   /** A standalone app page (Clipbench Studio): no site header or footer — the page is one viewport-sized app. */
   app?: boolean;
-  /** Keep the page out of search engines (admin pages). */
+  /** Keep the page out of search engines and visitor statistics (admin and internal pages). */
   noindex?: boolean;
 }
 
@@ -34,11 +35,11 @@ const {
 
     <title>{title}</title>
     <meta name="description" content={description} />
-    {noindex && <meta name="robots" content="noindex, nofollow" />}
+    {noindex ? <meta name="robots" content="noindex, nofollow" /> : <link rel="canonical" href={SITE + cleanPath(Astro.url.pathname)} />}
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content={new URL("/images/studio-1200.webp", Astro.site ?? "https://clipbench.bullorbear.in").href} />
+    <meta property="og:image" content={`${SITE}/images/studio-1200.webp`} />
     <meta name="twitter:card" content="summary_large_image" />
 
     <script is:inline>
@@ -55,6 +56,10 @@ const {
           if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) document.documentElement.setAttribute("data-signed-in", "");
         } catch (e) {}
       })();
+    </script>
+    <script>
+      import { countPage } from "../lib/site/count";
+      if (!document.querySelector('meta[name="robots"][content^="noindex"]')) countPage();
     </script>
   </head>
   {

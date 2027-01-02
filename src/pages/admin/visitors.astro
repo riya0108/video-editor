@@ -1,0 +1,87 @@
+---
+// ADMIN — anonymous visitor statistics (lib/site/visits.ts). Uses the sign-in of /admin/spend.
+export const prerender = false;
+
+import Layout from "../../layouts/Layout.astro";
+import { AI_TOOLS } from "../../components/tool/video/studio/ai-tools-catalog";
+import { ADMIN_COOKIE, isAdminCookie } from "../../lib/cloud/admin";
+import { cloudConfig } from "../../lib/cloud/config";
+import { visitStats, type VisitStats } from "../../lib/cloud/db";
+
+if (!isAdminCookie(Astro.cookies.get(ADMIN_COOKIE)?.value)) return Astro.redirect("/admin/spend", 303);
+
+const RANGES = [7, 30, 90];
+const asked = Number(Astro.url.searchParams.get("days"));
+const range = RANGES.includes(asked) ? asked : 30;
+let data: VisitStats | null = null;
+let error: string | null = null;
+if (!cloudConfig().databaseUrl) error = "The database isn't set up on this server.";
+else {
+  try {
+    data = await visitStats(range);
+  } catch (e) {
+    error = `Couldn't read the statistics: ${(e as Error).message}`;
+  }
+}
+
+const dayOf = (back: number) => new Date(Date.parse(`${data!.today}T00:00:00Z`) - back * 86_400_000).toISOString().slice(0, 10);
+const days = data ? Array.from({ length: range }, (_, i) => dayOf(range - 1 - i)).map((day) => data!.days.find((d) => d.day === day) ?? { day, visits: 0, pages: 0, exports: 0 }) : [];
+const total = (k: "visits" | "pages" | "exports") => days.reduce((n, d) => n + Number(d[k]), 0);
+const top = Math.max(1, ...days.map((d) => Number(d.visits)));
+const nice = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+const num = (n: number) => Number(n).toLocaleString("en-IN");
+const list = (kind: string, name = (s: string) => s) => (data?.totals ?? []).filter((t) => t.kind === kind).slice(0, 15).map((t) => ({ name: name(t.name), n: Number(t.n) }));
+const lists = [
+  { title: "Where visits came from", rows: list("source", (s) => (s === "direct" ? "Typed the address, or unknown" : s === "other" ? "Other sites" : s)) },
+  { title: "Most opened pages", rows: list("page", (s) => (s === "/" ? "Home page" : s)) },
+  { title: "AI tools opened in the editor", rows: list("tool", (s) => AI_TOOLS.find((t) => t.id === s)?.name ?? s) },
+  { title: "Device", rows: list("device", (s) => (s === "phone" ? "Phone" : "Computer or tablet")) },
+];
+---
+
+<Layout title="Visitors — Clipbench admin" description="Clipbench visitor statistics (admin)." noindex>
+  <div class="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <h1 class="text-h2 font-semibold tracking-tight">Visitors</h1>
+      <nav class="flex items-center gap-4 text-body-sm" aria-label="Period">
+        {RANGES.map((r) => <a href={`/admin/visitors?days=${r}`} class={r === range ? "font-semibold" : "underline"} aria-current={r === range ? "page" : undefined}>{r} days</a>)}
+        <a href="/admin/spend" class="underline">AI spend</a>
+      </nav>
+    </div>
+    {error && <p class="mt-4 rounded-lg bg-danger-500/10 px-3 py-2 text-body-sm" role="alert">{error}</p>}
+    {data && (
+      <div class="mt-6 flex flex-col gap-8">
+        <section class="grid gap-4 sm:grid-cols-3">
+          {[["Visits", total("visits")], ["Pages opened", total("pages")], ["Videos exported from the editor", total("exports")]].map(([label, n]) => (
+            <div class="rounded-xl border border-(--color-border) p-4">
+              <p class="text-caption text-(--color-text-muted)">{label}</p>
+              <p class="mt-1 text-h3 font-semibold tabular-nums">{num(n as number)}</p>
+            </div>
+          ))}
+        </section>
+        <section>
+          <h2 class="text-h3 font-semibold">Visits each day</h2>
+          <div class="mt-3 flex h-32 items-end gap-1" role="img" aria-label={`Visits each day, at most ${top}`}>
+            {days.map((d) => <div class="flex-1 rounded-t bg-primary-500/70" style={`height:${Number(d.visits) ? Math.max(3, (Number(d.visits) / top) * 100) : 1}%`} title={`${nice(d.day)}: ${d.visits} visits, ${d.pages} pages, ${d.exports} exports`} />)}
+          </div>
+          <p class="mt-1 flex justify-between text-caption text-(--color-text-muted)"><span>{nice(days[0].day)}</span><span>Today</span></p>
+        </section>
+        <div class="grid gap-8 sm:grid-cols-2">
+          {lists.map((l) => (
+            <section>
+              <h2 class="text-h3 font-semibold">{l.title}</h2>
+              {l.rows.length === 0 ? <p class="mt-3 text-body-sm text-(--color-text-muted)">Nothing yet.</p> : (
+                <table class="mt-3 w-full text-left text-body-sm">
+                  <tbody class="divide-y divide-(--color-border)">
+                    {l.rows.map((r) => <tr><td class="break-all py-1.5 pr-4">{r.name}</td><td class="text-right tabular-nums">{num(r.n)}</td></tr>)}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          ))}
+        </div>
+        <p class="text-caption text-(--color-text-muted)">A visit is someone arriving from outside the site, so one person can make several. Search engine robots, and people whose browser asks not to be tracked, aren't counted. Days follow Indian time; new numbers can take half a minute to show.</p>
+      </div>
+    )}
+  </div>
+</Layout>

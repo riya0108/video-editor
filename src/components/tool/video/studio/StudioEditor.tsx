@@ -1,3 +1,4 @@
+import { countTool } from "../../../../lib/site/count";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   ArrowLeftRight,
@@ -1337,6 +1338,7 @@ export default function StudioEditor({ demo = false }: { demo?: boolean }) {
   /** Opens an AI tool on its own page (or the panel it lives in), on a clip that suits it. */
   const openAiTool = (id: AiToolId) => {
     const t = aiToolById(id)!;
+    countTool(id);
     if (t.panel) {
       if (id === "shorts") setTranscriptTab("clips");
       if (id === "edit-text") setTranscriptTab("words");
