@@ -28,7 +28,8 @@ const wrap = "mx-auto max-w-7xl px-4 sm:px-6 lg:px-8";
           Timeline, color, sound, captions and layers in one place. Free to use, with nothing to install and no watermark on what you make.
         </p>
         <div class="mt-5 flex flex-wrap gap-3">
-          <a href={EDITOR} class="btn btn-primary px-5">Open the editor</a>
+          <a href={EDITOR} class="btn btn-primary px-5 max-md:hidden">Open the editor</a>
+          <a href="/start" class="btn btn-primary px-5 md:hidden">Start on your phone</a>
           <a href="/tools" class="btn px-5">See all {tools.length} tools</a>
         </div>
       </div>

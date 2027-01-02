@@ -1,4 +1,5 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import { countSignup } from "../site/count";
 
 /**
  * CLOUD AI — BROWSER SIDE. Sign-in (Supabase Auth: email magic link), the account's plan and credits, and submitting /
@@ -18,7 +19,10 @@ export function auth(): SupabaseClient | null {
   if (!supabase) {
     supabase = createClient(SUPABASE_URL!, SUPABASE_KEY!, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" } });
     // Tells the site header's account button (AccountButton.astro).
-    supabase.auth.onAuthStateChange(() => window.dispatchEvent(new Event("clipbench:auth")));
+    supabase.auth.onAuthStateChange((event, session) => {
+      window.dispatchEvent(new Event("clipbench:auth"));
+      if (event === "SIGNED_IN" && session) countSignup(session.user);
+    });
   }
   return supabase;
 }

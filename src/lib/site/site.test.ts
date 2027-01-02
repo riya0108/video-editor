@@ -1,6 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { campaignIn, campaignName, rememberCampaign, rememberedCampaign } from "./campaign";
+import { isFirstSignIn } from "./count";
+import { laptopLink } from "./handoff";
 import { reportAlive } from "./heartbeat";
 import { cleanPath, PUBLIC_PAGES, SITE } from "./public-pages";
 import { countsFor, isBot, VisitBuffer, type VisitCount } from "./visits";
@@ -23,7 +26,7 @@ describe("public pages (sitemap)", () => {
 
 describe("visit counts", () => {
   it("counts a visit, its source and device", () => {
-    expect(countsFor({ event: "page", path: "/pricing/", visit: true, from: "www.Google.com", phone: true })).toEqual([["page", "/pricing"], ["visit", "all"], ["source", "google.com"], ["device", "phone"]]);
+    expect(countsFor({ event: "page", path: "/pricing/", visit: true, from: "www.Google.com", phone: true })).toEqual([["page", "/pricing"], ["visit", "all"], ["source", "google.com"], ["device", "phone"], ["campaign", "phone/none"]]);
   });
   it("counts only the page when moving around the site", () => {
     expect(countsFor({ event: "page", path: "/" })).toEqual([["page", "/"]]);
@@ -74,5 +77,42 @@ describe("outage heartbeat", () => {
     expect(save).toHaveBeenCalledTimes(1);
     expect(await reportAlive("http://t/ready", async () => { throw new Error("database paused"); }, answers(200))).toBe(false);
     vi.restoreAllMocks();
+  });
+});
+
+describe("campaign links", () => {
+  it("reads and tidies the name", () => {
+    expect(campaignIn("?c=Reel%201!")).toBe("reel-1");
+    expect(campaignIn("?utm_source=google&utm_campaign=no_watermark")).toBe("no-watermark");
+    expect(campaignIn("?q=x")).toBeNull();
+    for (const bad of ["", "--", "none", "other", 3, null]) expect(campaignName(bad)).toBeNull();
+    expect(campaignName("a".repeat(99))).toHaveLength(40);
+  });
+  it("is remembered for 30 days", () => {
+    const m = new Map<string, string>();
+    const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+    rememberCampaign("reel-1", store, 0);
+    expect(rememberedCampaign(store, 29 * 86_400_000)).toBe("reel-1");
+    expect(rememberedCampaign(store, 31 * 86_400_000)).toBeNull();
+    expect(m.size).toBe(0);
+    m.set("clipbench.campaign", "{broken");
+    expect(rememberedCampaign(store)).toBeNull();
+  });
+  it("counts visits, sign-ups and payments by device and campaign", () => {
+    expect(countsFor({ event: "page", path: "/start", visit: true, campaign: "reel-1" })).toContainEqual(["campaign", "computer/reel-1"]);
+    expect(countsFor({ event: "signup", phone: true, campaign: "reel-1" })).toEqual([["signup", "phone/reel-1"]]);
+    expect(countsFor({ event: "paid", campaign: "a@b.com/x" })).toEqual([["paid", "computer/a-b-com-x"]]);
+    expect(countsFor({ event: "paid" })).toEqual([["paid", "computer/none"]]);
+  });
+  it("knows a new account from a returning one", () => {
+    const now = Date.parse("2027-01-11T10:00:00Z");
+    expect(isFirstSignIn({ email_confirmed_at: "2027-01-11T09:59:58Z", last_sign_in_at: "2027-01-11T09:59:58.4Z" }, now)).toBe(true);
+    expect(isFirstSignIn({ email_confirmed_at: "2027-01-01T09:00:00Z", last_sign_in_at: "2027-01-11T09:59:58Z" }, now)).toBe(false);
+    expect(isFirstSignIn({ email_confirmed_at: "2027-01-01T09:00:00Z", last_sign_in_at: "2027-01-01T09:00:00Z" }, now)).toBe(false);
+    expect(isFirstSignIn({}, now)).toBe(false);
+  });
+  it("follows the visitor from phone to computer", () => {
+    expect(campaignIn(new URL(laptopLink("reel-1")).search)).toBe("reel-1");
+    expect(campaignIn(new URL(laptopLink(null)).search)).toBe("sent-from-phone");
   });
 });

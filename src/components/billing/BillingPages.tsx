@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Check, CheckCircle2, Loader2, Zap } from "lucide-react";
 import { cancelPlan, checkout, fetchAccount, waitForPurchase, type AccountInfo } from "../../lib/billing/client";
+import { countPaid } from "../../lib/site/count";
 import { FREE_PERKS, formatInr, getPlan, PACKS, PLANS, quote, SIGNUP_CREDITS, type BillingInterval, type PlanId, type PlanInfo, type Quote } from "../../lib/billing/catalog";
 import { auth } from "../../lib/cloud/client";
 import { SignInForm } from "../tool/video/studio/CloudAccount";
@@ -151,6 +152,7 @@ export function PricingPage() {
     try {
       const r = await checkout(item, payNow);
       if (r === "dismissed") return setStatus(null);
+      if (payNow !== 0) countPaid();
       setStatus({ kind: "busy", text: payNow === 0 ? "Approved — saving your plan…" : "Payment received — activating…" });
       const ok = await waitForPurchase(done);
       await reload();

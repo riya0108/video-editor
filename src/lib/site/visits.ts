@@ -1,4 +1,5 @@
 import { AI_TOOLS } from "../../components/tool/video/studio/ai-tools-catalog";
+import { campaignName } from "./campaign";
 import { cleanPath, PUBLIC_PAGES, SITE } from "./public-pages";
 
 /**
@@ -6,7 +7,7 @@ import { cleanPath, PUBLIC_PAGES, SITE } from "./public-pages";
  * for the day and keep nothing about who it was: no address, no id, no cookie (see the privacy page — keep it in sync).
  * Totals are gathered here and written to the database a few times a minute, so a busy day costs few writes.
  */
-export type CountKind = "visit" | "page" | "source" | "device" | "tool" | "export";
+export type CountKind = "visit" | "page" | "source" | "device" | "tool" | "export" | "campaign" | "signup" | "paid";
 export interface VisitCount {
   kind: CountKind;
   name: string;
@@ -24,11 +25,14 @@ export function countsFor(body: unknown): [CountKind, string][] {
   const b = (body ?? {}) as Record<string, unknown>;
   if (b.event === "export") return [["export", "video"]];
   if (b.event === "tool") return typeof b.name === "string" && TOOLS.has(b.name) ? [["tool", b.name]] : [];
+  // "computer/reel-1": the device and the campaign link that brought them ("none" without one).
+  const campaign = `${b.phone === true ? "phone" : "computer"}/${campaignName(b.campaign) ?? "none"}`;
+  if (b.event === "signup" || b.event === "paid") return [[b.event, campaign]];
   if (b.event !== "page" || typeof b.path !== "string") return [];
   const path = cleanPath(b.path);
   if (!PAGES.has(path)) return [];
   const out: [CountKind, string][] = [["page", path]];
-  if (b.visit === true) out.push(["visit", "all"], ["source", sourceOf(b.from)], ["device", b.phone === true ? "phone" : "computer"]);
+  if (b.visit === true) out.push(["visit", "all"], ["source", sourceOf(b.from)], ["device", b.phone === true ? "phone" : "computer"], ["campaign", campaign]);
   return out;
 }
 
