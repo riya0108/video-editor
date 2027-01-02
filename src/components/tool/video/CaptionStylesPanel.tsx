@@ -257,7 +257,7 @@ export default function CaptionStylesPanel({
               onChange={(e) => captions.updateStyle({ wordBox: e.target.checked })}
               className="accent-(--color-primary-500)"
             />
-            As a box (Hormozi-style)
+            As a box
           </label>
         )}
         <label className="flex items-center gap-2 text-caption text-(--color-text-muted)">

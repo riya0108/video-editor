@@ -80,7 +80,7 @@ export interface CaptionStyle {
   glitch: boolean;
   /** Frosted translucent panel behind the text (Liquid Glass) — implies `background`. */
   backdropBlur: boolean;
-  /** Draws a solid highlight box behind only the currently-spoken word (Hormozi/Highlighted), instead of karaoke's plain text recolor. Requires `karaoke`. */
+  /** Draws a solid highlight box behind only the currently-spoken word (Bold Punch/Highlighted), instead of karaoke's plain text recolor. Requires `karaoke`. */
   wordBox: boolean;
   /** Entrance motion, applied per-word when `karaoke`/`wordBox` is on, otherwise per-cue. */
   animation: CaptionAnimation;

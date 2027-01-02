@@ -257,8 +257,8 @@ export const CAPTION_STYLE_PRESETS: CaptionStylePreset[] = [
   // extended style system (glow, gradient text, glitch split, word boxes,
   // glass backgrounds, pop-in motion).
   {
-    id: "mrbeast",
-    label: "MrBeast",
+    id: "big-yellow",
+    label: "Big Yellow",
     category: "Creator",
     style: {
       ...BASE,
@@ -277,8 +277,8 @@ export const CAPTION_STYLE_PRESETS: CaptionStylePreset[] = [
     },
   },
   {
-    id: "hormozi",
-    label: "Hormozi",
+    id: "bold-punch",
+    label: "Bold Punch",
     category: "Creator",
     style: {
       ...BASE,
