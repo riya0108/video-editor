@@ -324,7 +324,7 @@ export async function visitStats(days: number, db?: pg.Pool): Promise<VisitStats
   return r.visit_stats;
 }
 
-/** Whether the database answers, for the outage check. */
-export async function pingCloudDb(): Promise<void> {
-  await call("select 1", []);
+/** "The site is running", for the outage alerts (lib/site/heartbeat.ts). */
+export async function beat(): Promise<void> {
+  await call("select cloud.beat()", []);
 }

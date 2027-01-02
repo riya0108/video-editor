@@ -95,7 +95,7 @@ node scripts/razorpay-setup.mjs
 
 ## Looking after it
 
-**Is it up?** GitHub checks the site about every 10 minutes ([uptime.yml](.github/workflows/uptime.yml); runs are often late) and opens an issue when it's down, which GitHub emails to the repository's owner. It checks that the site answers, the editor page loads and the database replies. "database unreachable" usually means Supabase paused the project: restore it in the Supabase dashboard.
+**Is it up?** The live server reports to the database every minute while it's running and its Cloudflare Tunnel is connected. GitHub looks for those reports about every 10 minutes ([uptime.yml](.github/workflows/uptime.yml); runs are often late) and opens an issue when they stop, which GitHub emails to the repository's owner. If the issue says the database didn't answer, Supabase has probably paused the project: restore it in the Supabase dashboard. Otherwise check that the server is running in Oracle, then the commands below. (GitHub can't load the site itself: Cloudflare's Bot Fight Mode blocks its servers.) The workflow reads the repository secret `SUPABASE_PUBLISHABLE_KEY`, the same value as `PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env`.
 
 **Who visits?** `https://clipbench.bullorbear.in/admin/visitors`, signed in with `CLOUD_ADMIN_TOKEN` from `.env` at `/admin/spend`. Anonymous daily totals only.
 

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { reportAlive } from "./heartbeat";
 import { cleanPath, PUBLIC_PAGES, SITE } from "./public-pages";
 import { countsFor, isBot, VisitBuffer, type VisitCount } from "./visits";
 
@@ -58,6 +59,20 @@ describe("visit counts", () => {
     await b.flush();
     await b.flush();
     expect(saved).toEqual([[{ kind: "page", name: "/", n: 3 }]]);
+    vi.restoreAllMocks();
+  });
+});
+
+describe("outage heartbeat", () => {
+  it("reports only while the tunnel is connected, and never throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const save = vi.fn(async () => {});
+    const answers = (status: number) => (async () => new Response("", { status })) as unknown as typeof fetch;
+    expect(await reportAlive("http://t/ready", save, answers(200))).toBe(true);
+    expect(await reportAlive("http://t/ready", save, answers(503))).toBe(false);
+    expect(await reportAlive("http://t/ready", save, (async () => { throw new Error("no answer"); }) as unknown as typeof fetch)).toBe(false);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(await reportAlive("http://t/ready", async () => { throw new Error("database paused"); }, answers(200))).toBe(false);
     vi.restoreAllMocks();
   });
 });

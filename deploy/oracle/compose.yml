@@ -17,6 +17,7 @@ services:
       NODE_ENV: production
       PORT: "8080"
       TRUST_PROXY: cloudflare
+      TUNNEL_STATUS_URL: http://tunnel:2000/ready # outage alerts: see src/lib/site/heartbeat.ts
     # Least privilege: even a hole in ffmpeg or yt-dlp gets no root powers, can't change the site, and can't take the
     # whole server's memory. /tmp is where link transcription puts its short-lived downloads.
     read_only: true
@@ -38,7 +39,7 @@ services:
   tunnel:
     image: cloudflare/cloudflared:2026.12.1
     restart: unless-stopped
-    command: tunnel --no-autoupdate run
+    command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 run # only this file's containers can reach port 2000
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
