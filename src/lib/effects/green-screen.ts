@@ -30,6 +30,14 @@ export function keyGreenScreen(buf: Float32Array, p: Readonly<Record<string, num
   const uy = cr(kr, kg, kb) / len;
   const low = 0.3 * (1 - p.strength);
   const soft = 0.01 + 0.3 * p.softness;
+  // The screen's own channel (green or blue) and the other two.
+  const k = kb > kg ? 2 : 1;
+  const o = 3 - k;
+  /** Hair and soft edges mix with the screen into yellow-green, outside the key: hold them at the strongest other channel. */
+  const limit = (i: number) => {
+    const over = buf[i + k] - Math.max(buf[i], buf[i + o]);
+    if (over > 0) buf[i + k] -= over * p.spill;
+  };
   for (let i = 0; i < buf.length; i += 4) {
     if (buf[i + 3] <= 0) continue;
     const r = buf[i];
@@ -38,9 +46,15 @@ export function keyGreenScreen(buf: Float32Array, p: Readonly<Record<string, num
     const x = cb(r, g, b);
     const y = cr(r, g, b);
     const along = x * ux + y * uy;
-    if (along <= 0) continue;
+    if (along <= 0) {
+      limit(i);
+      continue;
+    }
     const d = along - Math.abs(y * ux - x * uy);
-    if (d <= 0) continue;
+    if (d <= 0) {
+      limit(i);
+      continue;
+    }
     // Relative to the pixel's brightness, so a shadow on the screen counts as much as a lit part of it.
     const depth = d / Math.max(r, g, b, 0.15);
     if (depth > low) buf[i + 3] *= Math.max(0, 1 - (depth - low) / soft);
@@ -51,6 +65,7 @@ export function keyGreenScreen(buf: Float32Array, p: Readonly<Record<string, num
     buf[i] = Math.min(1, Math.max(0, luma + 1.402 * y2));
     buf[i + 1] = Math.min(1, Math.max(0, luma - 0.344136 * x2 - 0.714136 * y2));
     buf[i + 2] = Math.min(1, Math.max(0, luma + 1.772 * x2));
+    limit(i);
   }
   return buf;
 }

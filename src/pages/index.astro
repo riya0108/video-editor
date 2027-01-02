@@ -1,7 +1,6 @@
 ---
 import Layout from "../layouts/Layout.astro";
-import BgRemovalDemo from "../components/site/BgRemovalDemo.tsx";
-import HeroCaptionReel from "../components/site/HeroCaptionReel.tsx";
+import { StyleGallery, ToolGallery } from "../components/site/Galleries.tsx";
 import { tools, categoryMeta, getToolPath, type ToolCategory } from "../lib/tools-registry";
 
 const EDITOR = "/tools/video/video-editor";
@@ -48,6 +47,23 @@ const wrap = "mx-auto max-w-7xl px-4 sm:px-6 lg:px-8";
     </a>
   </section>
 
+  <section class={`${wrap} pt-20 sm:pt-28`}>
+    <div class="grid gap-4 lg:grid-cols-2 lg:items-end lg:gap-16">
+      <h2 class="text-h2 font-semibold tracking-tight text-balance">Pick what you want done</h2>
+      <p class="text-body text-(--color-text-muted)">Each tool opens in the editor, ready for your clip. The before-and-after clips were made with the tools themselves.</p>
+    </div>
+    <div class="mt-10"><ToolGallery client:visible /></div>
+  </section>
+
+  <section class={`${wrap} pt-20 sm:pt-28`}>
+    <div class="grid gap-4 lg:grid-cols-2 lg:items-end lg:gap-16">
+      <h2 class="text-h2 font-semibold tracking-tight text-balance">Captions that move with the words</h2>
+      <p class="text-body text-(--color-text-muted)">Clipbench listens to your video and writes the captions on your device. Choose a style, correct a word if it misheard, and every caption updates.</p>
+    </div>
+    <div class="mt-10"><StyleGallery client:visible /></div>
+    <p class="mt-8 text-caption text-(--color-text-muted)">The people and places in these clips were made with AI.</p>
+  </section>
+
   <section class={`${wrap} py-20 sm:py-28`}>
     <h2 class="max-w-2xl text-h2 font-semibold tracking-tight text-balance">The tools you'd expect from a desktop editor</h2>
     <dl class="mt-10 grid border-t border-(--color-border) sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-12 sm:gap-x-8">
@@ -69,35 +85,6 @@ const wrap = "mx-auto max-w-7xl px-4 sm:px-6 lg:px-8";
           Every look is previewed on your own clip. Pick one, then fine-tune exposure, contrast and temperature while the scope follows along.
         </p>
       </div>
-    </div>
-  </section>
-
-  <section class={`${wrap} grid items-center gap-12 py-16 sm:py-24 lg:grid-cols-[1fr_1.5fr] lg:gap-16`}>
-    <div class="max-lg:order-2 lg:pl-40"><HeroCaptionReel client:visible /></div>
-    <div>
-      <h2 class="text-h2 font-semibold tracking-tight text-balance">Captions that move with the words</h2>
-      <p class="mt-4 max-w-xl text-body text-(--color-text-muted)">
-        Clipbench listens to your video and writes the captions on your device. Choose an animated style, correct a word if it misheard, and every caption updates.
-      </p>
-      <a href="/tools/video/add-text" class="btn mt-6">Caption a video</a>
-    </div>
-  </section>
-
-  <section class="border-y border-(--color-border) bg-(--color-bg-subtle)">
-    <div class={`${wrap} py-16 sm:py-24`}>
-      <div class="grid gap-4 lg:grid-cols-2 lg:items-end lg:gap-16">
-        <h2 class="text-h2 font-semibold tracking-tight text-balance">Take out the background, with or without a green screen</h2>
-        <p class="text-body text-(--color-text-muted)">
-          Drag the handle to compare. This one is a green screen; without one, the on-device AI finds the person for you, in a photo or a video.
-        </p>
-      </div>
-      <div class="mt-10">
-        <BgRemovalDemo client:visible />
-        <p class="mt-2 text-caption text-(--color-text-muted)">
-          Photos: <a href="https://www.pexels.com/@hrutik-tidke-2148824456" class="underline hover:text-(--color-text)">Hrutik Tidke</a> and <a href="https://www.pexels.com/@cottonbro" class="underline hover:text-(--color-text)">cottonbro studio</a> via Pexels.
-        </p>
-      </div>
-      <a href="/tools/video/remove-background" class="btn mt-6">Remove a background</a>
     </div>
   </section>
 

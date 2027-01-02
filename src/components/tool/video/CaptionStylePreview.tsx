@@ -1,5 +1,6 @@
-import type { CaptionStylePreset } from "../../../lib/captions/caption-styles";
+import { CAPTION_STYLE_PRESETS, type CaptionStylePreset } from "../../../lib/captions/caption-styles";
 import type { CaptionCue } from "../../../lib/captions/types";
+import { styleClip } from "../../../lib/site/showcase";
 import CaptionOverlay from "./editor/CaptionOverlay";
 
 const SAMPLE_CUE: CaptionCue = {
@@ -14,7 +15,7 @@ const SAMPLE_CUE: CaptionCue = {
   ],
 };
 
-/** A small mock preview card for a caption style — a stand-in "video" (gradient + a soft person silhouette) with sample text rendered in the real style (via the same CaptionOverlay used in the live editors), so users can see the look before applying it. */
+/** A small mock preview card for a caption style — a still from a showcase clip with sample text rendered in the real style (via the same CaptionOverlay used in the live editors), so users can see the look before applying it. */
 export default function CaptionStylePreview({
   preset,
   active,
@@ -25,6 +26,7 @@ export default function CaptionStylePreview({
   onClick: () => void;
 }) {
   const { style } = preset;
+  const clip = styleClip(preset.id, CAPTION_STYLE_PRESETS.indexOf(preset));
 
   return (
     <button
@@ -36,18 +38,9 @@ export default function CaptionStylePreview({
       }`}
     >
       <div
-        className="relative aspect-video w-full overflow-hidden"
-        style={{
-          background:
-            "radial-gradient(circle at 50% 115%, var(--color-neutral-400), var(--color-neutral-700) 55%, var(--color-neutral-900) 100%)",
-        }}
+        className="relative aspect-video w-full overflow-hidden bg-cover bg-[50%_22%]"
+        style={{ backgroundImage: `linear-gradient(rgb(0 0 0/.15),rgb(0 0 0/.35)), url(/videos/show/${clip}.webp)` }}
       >
-        {style.occludeByPerson && (
-          <div
-            className="absolute inset-x-[38%] bottom-0 h-4/5 rounded-t-full bg-(--color-neutral-300)/80 dark:bg-(--color-neutral-200)/70"
-            aria-hidden="true"
-          />
-        )}
         <div
           className="absolute max-w-[92%] -translate-x-1/2 -translate-y-1/2 text-center"
           style={{ left: `${style.x}%`, top: `${style.y}%` }}

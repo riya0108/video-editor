@@ -1,98 +1,33 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { Ban, Check } from "lucide-react";
 import { CAPTION_PRESETS, type CaptionPreset } from "../../../../lib/captions/caption-model";
 import { MOTION_PRESETS, type MotionSlot } from "../../../../lib/animation/motion-presets";
-import CaptionDesignTile from "./CaptionDesignTile";
-import { TEXT_FONTS } from "../../../../lib/ffmpeg/fonts";
+import StyleClip from "../../../site/StyleClip";
 
 /**
- * TEMPLATE GALLERIES — visual pickers for caption templates and motion presets. Tiles are CSS approximations that
- * animate on hover (Web Animations API); the canvas renders the real thing through the engines.
+ * TEMPLATE GALLERIES — visual pickers for caption templates and motion presets. They move on hover; the canvas renders the
+ * real thing through the engines.
  */
 
-const cssFamily = (id: string) => TEXT_FONTS.find((f) => f.id === id)?.cssFontFamily ?? "inherit";
 const reduceMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 // ---------------------------------------------------------------------------
 // Captions
 // ---------------------------------------------------------------------------
 
-const SAMPLE = ["Make", "every", "word", "count"];
-
 function CaptionTile({ preset, active, onPick }: { preset: CaptionPreset; active: boolean; onPick: () => void }) {
-  const s = preset.style;
-  const [hover, setHover] = useState(false);
-  const [n, setN] = useState(SAMPLE.length);
-  const textRef = useRef<HTMLSpanElement>(null);
-  const anim = s.animation ?? "none";
-  const wordMode = anim === "word-reveal" || anim === "word-single";
-
-  useEffect(() => {
-    if (!hover || reduceMotion()) {
-      setN(SAMPLE.length);
-      return;
-    }
-    if (wordMode) {
-      let i = 1;
-      setN(1);
-      const id = setInterval(() => {
-        i = (i % SAMPLE.length) + 1;
-        setN(i);
-      }, 380);
-      return () => clearInterval(id);
-    }
-    const frames: Keyframe[] | null =
-      anim === "pop" ? [{ transform: "scale(0.6)", opacity: 0 }, { transform: "scale(1.08)", opacity: 1, offset: 0.6 }, { transform: "scale(1)" }] : anim === "rise" ? [{ transform: "translateY(14px)", opacity: 0 }, { transform: "translateY(0)", opacity: 1 }] : anim === "fade" ? [{ opacity: 0 }, { opacity: 1 }] : null;
-    const a = frames && textRef.current?.animate(frames, { duration: 450, iterations: Infinity, easing: "ease-out", endDelay: 700 });
-    return () => a?.cancel();
-  }, [hover, anim, wordMode]);
-
-  // Each word re-pops in one-word mode.
-  useEffect(() => {
-    if (anim === "word-single" && hover && !reduceMotion()) textRef.current?.animate([{ transform: "scale(0.7)" }, { transform: "scale(1.1)", offset: 0.6 }, { transform: "scale(1)" }], { duration: 220, easing: "ease-out" });
-  }, [n, anim, hover]);
-
-  const shown = anim === "word-single" ? SAMPLE[n - 1] : anim === "word-reveal" ? SAMPLE.slice(0, n).join(" ") : SAMPLE.join(" ");
-  const text = s.uppercase ? shown.toUpperCase() : shown;
-  const bg = s.background ? `${s.backgroundColor}${Math.round(s.backgroundOpacity * 255).toString(16).padStart(2, "0")}` : undefined;
   return (
     <button
       type="button"
       onClick={onPick}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onFocus={() => setHover(true)}
-      onBlur={() => setHover(false)}
       aria-pressed={active}
       title={`Apply the "${preset.label}" caption style`}
-      className={`group relative flex aspect-[4/3] flex-col overflow-hidden rounded-xl border text-left transition-all hover:-translate-y-0.5 ${active ? "border-primary-500 ring-2 ring-primary-500/40" : "border-(--color-border) hover:border-primary-400"}`}
+      className={`flex flex-col overflow-hidden rounded-xl border text-left transition-colors ${active ? "border-primary-500 ring-2 ring-primary-500/40" : "border-(--color-border) hover:border-primary-400"}`}
       data-testid={`caption-template-${preset.id}`}
     >
-      <span className="flex flex-1 items-center justify-center bg-[linear-gradient(160deg,#334155,#0f172a)] px-2">
-        <span
-          ref={textRef}
-          className="inline-block text-center leading-tight"
-          style={{
-            fontFamily: cssFamily(s.fontFamily),
-            fontWeight: s.fontWeight,
-            fontStyle: s.italic ? "italic" : undefined,
-            fontSize: Math.max(11, Math.min(20, s.fontSize / 4.2)),
-            letterSpacing: s.letterSpacing ? `${Math.min(2, s.letterSpacing / 3)}px` : undefined,
-            color: s.color,
-            background: bg,
-            padding: s.background ? "2px 7px" : undefined,
-            borderRadius: s.background ? Math.min(14, s.borderRadius / 2) : undefined,
-            WebkitTextStroke: s.stroke ? `${Math.min(1.6, s.strokeWidth / 5)}px ${s.strokeColor}` : undefined,
-            paintOrder: "stroke fill",
-            textShadow: s.shadow ? "0 2px 6px rgba(0,0,0,.6)" : undefined,
-          }}
-        >
-          {text}
-        </span>
-      </span>
-      <span className="flex items-center justify-between gap-1 bg-(--color-surface) px-2 py-1.5">
+      <StyleClip preset={preset} play="hover" />
+      <span className="flex w-full items-center justify-between gap-1 bg-(--color-surface) px-2 py-1.5">
         <span className="truncate text-[11px] font-medium">{preset.label}</span>
-        {anim !== "none" && <span className="shrink-0 rounded-full bg-accent-500/15 px-1.5 text-[10px] font-medium text-accent-600 dark:text-accent-300">animated</span>}
         {active && <Check className="h-3.5 w-3.5 shrink-0 text-primary-500" />}
       </span>
     </button>
@@ -115,11 +50,7 @@ export function CaptionTemplates({ activePresetId, hasCaptions, pendingId, onPic
       {!hasCaptions && <p className="rounded-xl bg-(--color-bg-subtle) px-3 py-2 text-caption text-(--color-text-muted)">Pick a style now — it's applied as soon as captions are generated or imported below.</p>}
       <div>
         <h3 className="mb-2 px-1 text-caption font-semibold tracking-wide text-(--color-text-muted) uppercase">Word by word</h3>
-        <div className="grid grid-cols-2 gap-2">
-          {designed.map((p) => (
-            <CaptionDesignTile key={p.id} preset={p} active={(hasCaptions ? activePresetId : pendingId) === p.id} onPick={() => onPick(p.id)} />
-          ))}
-        </div>
+        {grid(designed)}
       </div>
       <div>
         <h3 className="mb-2 px-1 text-caption font-semibold tracking-wide text-(--color-text-muted) uppercase">Animated</h3>

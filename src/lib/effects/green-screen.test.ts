@@ -19,6 +19,12 @@ describe("green screen", () => {
     const [r, g, b] = key([150, 170, 130]);
     expect(g).toBeLessThanOrEqual(Math.max(r, b) + 0.04);
   });
+  it("takes the yellow-green out of hair mixed with the screen", () => {
+    for (const c of [[130, 150, 70], [90, 120, 60], [160, 165, 90]]) {
+      const [r, g, b] = key(c);
+      expect(g, String(c)).toBeLessThanOrEqual(Math.max(r, b) + 0.005);
+    }
+  });
   it("keys a blue screen with its own hue", () => {
     expect(key([20, 60, 210], { ...P, hue: 228 })[3]).toBeLessThan(0.05);
     expect(key([224, 172, 140], { ...P, hue: 228 })[3]).toBe(1);
