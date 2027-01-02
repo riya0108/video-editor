@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckCircle2, Cloud, Loader2, LogOut, Mail, User, X, Zap } from "lucide-react";
-import { auth, cancelCloudJob, CloudApiError, cloudAuthAvailable, fetchMe, hasConsent, listCloudJobs, rememberConsent, sendMagicLink, signOut, submitJob, waitForJob, type CloudJob, type CloudMe } from "../../../../lib/cloud/client";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { CheckCircle2, Cloud, Loader2, LogOut, Mail, User, Zap } from "lucide-react";
+import { auth, CloudApiError, cloudAuthAvailable, fetchMe, hasConsent, rememberConsent, sendMagicLink, signOut, submitJob, waitForJob, type CloudJob, type CloudMe } from "../../../../lib/cloud/client";
 import { initialOf } from "../../../../lib/cloud/session-hint";
 import { SIGNUP_CREDITS } from "../../../../lib/billing/catalog";
 import { Modal } from "./StudioChrome";
@@ -246,88 +246,5 @@ function AccountDialog({ open, onClose, me }: { open: boolean; onClose: () => vo
         )}
       </div>
     </Modal>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// The Cloud section of the AI drawer: balance, recent jobs, and (development) the pipeline check
-// ---------------------------------------------------------------------------
-
-const ECHO: CloudFeatureInfo = { id: "echo", label: "Cloud check", sends: "The text you enter", uploadsMedia: false };
-
-export function CloudPanel() {
-  const cloud = useCloud();
-  const [jobs, setJobs] = useState<CloudJob[]>([]);
-  const [text, setText] = useState("Hello from Clipbench");
-  const [running, setRunning] = useState<CloudJob | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  const me = cloud?.me;
-  const reload = useCallback(() => {
-    if (me?.configured) void listCloudJobs().then((r) => setJobs(r.jobs)).catch(() => {});
-  }, [me?.configured]);
-  useEffect(reload, [reload]);
-  useEffect(() => () => abort.current?.abort(), []);
-  if (!cloud || !me?.configured) return null;
-  const echo = me.features?.find((f) => f.id === "echo");
-
-  return (
-    <section className="mx-2 mt-4 flex flex-col gap-3 rounded-xl border border-(--color-border) p-3 text-caption" data-testid="cloud-panel">
-      <h3 className="flex items-center gap-1.5 font-semibold">
-        <Cloud className="h-4 w-4 text-accent-500" /> Cloud AI
-        <span className="ml-auto font-normal text-(--color-text-muted) tabular-nums">{me.credits?.available ?? 0} credits left today</span>
-      </h3>
-      <p className="text-(--color-text-muted)">Dubbing, voice cloning, AI images and script-to-video arrive here next. They use your cloud AI credits.</p>
-      {echo && (
-        <div className="flex flex-col gap-2 rounded-lg bg-(--color-bg-subtle) p-2.5">
-          <p className="font-medium">Pipeline check (development)</p>
-          <div className="flex gap-1.5">
-            <input value={text} onChange={(e) => setText(e.target.value)} maxLength={200} className="min-w-0 flex-1 rounded-md border border-(--color-border) bg-(--color-surface) px-2 py-1" aria-label="Text to send" />
-            <button
-              type="button"
-              disabled={!!running || !text.trim()}
-              className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white disabled:opacity-50"
-              data-testid="cloud-echo-run"
-              onClick={async () => {
-                setError(null);
-                abort.current = new AbortController();
-                try {
-                  const done = await cloud.runCloudJob(ECHO, { text }, { onUpdate: setRunning, signal: abort.current.signal });
-                  if (done.status === "failed") setError(done.error ?? "The job failed; your credits were refunded.");
-                } catch (e) {
-                  if ((e as { name?: string }).name !== "AbortError") setError((e as Error).message);
-                } finally {
-                  setRunning(null);
-                  reload();
-                }
-              }}
-            >
-              {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Run (1 credit)"}
-            </button>
-          </div>
-          {running && <p className="text-(--color-text-muted)">Job {running.status}…</p>}
-          {error && <p className="text-danger-600" role="alert">{error}</p>}
-        </div>
-      )}
-      {jobs.length > 0 && (
-        <ul className="flex flex-col gap-1" data-testid="cloud-jobs">
-          {jobs.slice(0, 6).map((j) => (
-            <li key={j.id} className="flex items-center gap-2">
-              <span className={`h-1.5 w-1.5 rounded-full ${j.status === "succeeded" ? "bg-success-500" : j.status === "failed" ? "bg-danger-500" : j.status === "cancelled" ? "bg-(--color-border-strong)" : "bg-warning-500"}`} />
-              <span className="flex-1 truncate">
-                {j.feature} · {j.status}
-                {j.status === "succeeded" && typeof (j.result as { text?: string })?.text === "string" ? ` · “${(j.result as { text: string }).text}”` : ""}
-              </span>
-              <span className="tabular-nums text-(--color-text-faint)">{j.status === "succeeded" ? `${j.chargedCredits} cr` : j.status === "failed" || j.status === "cancelled" ? "refunded" : `${j.estCredits} cr held`}</span>
-              {j.status === "queued" && (
-                <button type="button" onClick={() => void cancelCloudJob(j.id).then(() => (reload(), cloud.refresh()))} className="text-(--color-text-muted)" aria-label="Cancel job">
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

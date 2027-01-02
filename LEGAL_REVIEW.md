@@ -15,7 +15,7 @@ Contact used on the site: **support@bullorbear.in**. Documents to review: [`/pri
   - Razorpay: payments for plans and credit packs (card/UPI details stay with Razorpay)
   - Cloudflare: Turnstile bot check
   - AI providers as features launch: Anthropic, fal.ai, Modal (US)
-  - Stock libraries: Pexels, Pixabay, Openverse (search terms)
+  - Stock libraries: Wikimedia Commons, Openverse, Pexels, Pixabay, Coverr (search terms)
   - Hugging Face and jsDelivr: model downloads (they see the visitor's IP)
 - **No tracking:** no advertising, analytics trackers or sale of data.
 

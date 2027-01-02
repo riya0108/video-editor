@@ -34,6 +34,8 @@ export interface PersistenceEditor {
   exportSettings: { current: ExportSettingsState | null };
   /** Source transcripts, saved with the project (Studio transcript editing). */
   transcripts?: { current: Record<string, { text: string; start: number; end: number }[]> };
+  /** The project's written script. */
+  script?: { current: string };
 }
 
 export interface Persistence {
@@ -73,7 +75,7 @@ export function useProjectPersistence(ed: PersistenceEditor | null): Persistence
           snapshot: () => {
             const e = edRef.current!;
             const ai = e.aiStore ? (JSON.parse(e.aiStore.serialize()) as { results: unknown[] }) : null;
-            return { timeline: e.engine.timeline, aiResults: ai && ai.results.length ? ai : null, exportSettings: e.exportSettings.current, ui: { frame: e.getFrame() }, ...(e.transcripts ? { transcripts: e.transcripts.current } : {}) };
+            return { timeline: e.engine.timeline, aiResults: ai && ai.results.length ? ai : null, exportSettings: e.exportSettings.current, ui: { frame: e.getFrame() }, ...(e.transcripts ? { transcripts: e.transcripts.current } : {}), ...(e.script?.current ? { script: e.script.current } : {}) };
           },
           apply: (doc) => {
             const e = edRef.current!;

@@ -50,7 +50,11 @@ export interface ProjectDocument {
   ui: { frame: number };
   /** Word transcripts per source (source seconds) — transcript editing / clip maker. Absent in older files. */
   transcripts?: SourceTranscripts;
+  /** The project's written script (Transcript panel). Absent when there is none. */
+  script?: string;
 }
+
+export const MAX_SCRIPT = 200_000;
 
 export class ProjectDocumentError extends Error {
   constructor(message: string) {
@@ -139,7 +143,7 @@ export function parseProjectDocument(json: string, fallback: { id: () => string;
   else if (raw.ui !== undefined) warnings.push("The saved playhead position was invalid; it starts at 0.");
 
   return {
-    doc: { format: PROJECT_DOC_FORMAT, version: PROJECT_DOC_VERSION, id: raw.id as string, name: raw.name as string, createdAt: raw.createdAt as string, savedAt: raw.savedAt as string, revision: raw.revision, timeline, assets, aiResults, exportSettings, ui, ...(transcripts && Object.keys(transcripts).length ? { transcripts } : {}) },
+    doc: { format: PROJECT_DOC_FORMAT, version: PROJECT_DOC_VERSION, id: raw.id as string, name: raw.name as string, createdAt: raw.createdAt as string, savedAt: raw.savedAt as string, revision: raw.revision, timeline, assets, aiResults, exportSettings, ui, ...(transcripts && Object.keys(transcripts).length ? { transcripts } : {}), ...(typeof raw.script === "string" && raw.script ? { script: raw.script.slice(0, MAX_SCRIPT) } : {}) },
     warnings,
     migratedFrom: raw.version < PROJECT_DOC_VERSION ? `${PROJECT_DOC_FORMAT} v${raw.version}` : null,
   };

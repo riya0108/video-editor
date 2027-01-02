@@ -366,7 +366,7 @@ export function BackgroundSwapSection({ hasCutout, canBlur, brandColors, onColor
     <section className="mx-3 mb-3 flex flex-col gap-2 rounded-xl border border-(--color-border) p-3" data-testid="background-swap">
       <h3 className="text-caption font-semibold">Replace background</h3>
       {!hasCutout ? (
-        <p className="text-[11px] text-(--color-text-muted)">Click “Remove background” below first — then put a color, an image or a blurred copy behind the subject.</p>
+        <p className="text-[11px] text-(--color-text-muted)">Remove the background first. Then you can put a color, a picture or a blur behind the subject.</p>
       ) : (
         <>
           <div className="grid grid-cols-6 gap-1.5">
